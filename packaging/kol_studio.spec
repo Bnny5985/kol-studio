@@ -8,7 +8,7 @@ from pathlib import Path
 from PyInstaller.utils.hooks import collect_all
 
 ROOT = Path(SPECPATH).parent
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 
 datas, binaries, hiddenimports = [], [], []
 for pkg in [

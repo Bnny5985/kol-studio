@@ -179,6 +179,20 @@
            background: linear-gradient(165deg, #121c4a, #080d26); color: var(--ink);
            box-shadow: var(--shadow), 0 0 40px rgba(80, 130, 255, .25); }
   :root[data-theme="light"] dialog { background: #fff; }
+  .read-card { margin: 12px 0 4px; padding: 16px 18px; border-radius: 16px; border: 1px solid var(--line);
+    background: rgba(255,255,255,.035); transition: border-color .2s, box-shadow .2s; }
+  .read-card.live { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+  .read-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .read-text { font-size: 27px; line-height: 2.05; margin: 10px 0; font-weight: 500; }
+  .restore-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-start;
+    margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+  .restore-row select { width: auto; min-width: 160px; padding: 6px 10px; font-size: 14px; }
+  .api-list { display: grid; gap: 10px; margin: 10px 0; }
+  .api-item { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 14px; border: 1px solid var(--line);
+    border-radius: 14px; background: rgba(255,255,255,.03); }
+  .api-item b { font-size: 16px; } .api-item .hint { flex: 1; min-width: 180px; }
+  .api-form > summary { list-style: none; display: inline-flex; cursor: pointer; }
+  .api-form > summary::-webkit-details-marker { display: none; }
   dialog::backdrop { background: rgba(2, 4, 16, .65); backdrop-filter: blur(4px); }
   mark { background: color-mix(in srgb, var(--accent) 40%, transparent); color: inherit; border-radius: 4px; }
 
@@ -691,10 +705,16 @@
     <div class="sub" id="sfxLicSub"></div>
     <div class="reply" id="sfxLicText"></div>
     <div id="sfxTokenBox" style="display:none">
-      <h3>אסימון גישה של Hugging Face</h3>
-      <div class="hint">1. <a href="https://huggingface.co/stabilityai/stable-audio-3-small-sfx" target="_blank" rel="noopener">היכנס לדף המודל</a> ולחץ על אישור התנאים (Agree).
-        2. <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener">צור אסימון מסוג Read</a> והדבק אותו כאן. הוא נשמר רק במחשב שלך.</div>
-      <div class="row"><input type="password" id="sfxToken" placeholder="hf_…" style="flex:1;direction:ltr" autocomplete="off"></div>
+      <h3>גישה ב־Hugging Face (פעם אחת, בחינם)</h3>
+      <ol class="hint" style="margin:4px 0 8px;padding-inline-start:20px;line-height:1.8">
+        <li><a href="https://huggingface.co/join" target="_blank" rel="noopener">פתח חשבון</a> או <a href="https://huggingface.co/login" target="_blank" rel="noopener">התחבר</a>.</li>
+        <li>היכנס <a href="https://huggingface.co/stabilityai/stable-audio-3-small-sfx" target="_blank" rel="noopener">לדף המודל</a>, מלא את הטופס הקצר ולחץ <b>Agree</b>. האישור מיידי.</li>
+        <li><a href="https://huggingface.co/settings/tokens/new?tokenType=read" target="_blank" rel="noopener">צור אסימון מסוג Read</a>, העתק אותו (מתחיל ב־hf_) והדבק כאן.</li>
+      </ol>
+      <div class="row"><input type="password" id="sfxToken" placeholder="hf_…" style="flex:1;direction:ltr" autocomplete="off">
+        <button class="btn sec" id="sfxCheck">בדוק גישה</button></div>
+      <div class="status" id="sfxTokenStatus"></div>
+      <div class="hint">האסימון נשמר רק במחשב שלך ומשמש רק להורדת המודל.</div>
     </div>
     <div class="row"><label><input type="checkbox" id="sfxAccept"> קראתי ואני מסכים לתנאי הרישיון</label></div>
     <progress id="sfxInstProg" value="0" max="100" style="width:100%;display:none;margin-top:10px"></progress>
@@ -705,13 +725,25 @@
 
 <!-- ================= דמויות ================= -->
 <section id="chars">
-  <div class="card"><h2>הדמויות שלך</h2><div class="grid" id="charGrid"></div></div>
+  <div class="card"><h2>הדמויות שלך</h2><div class="grid" id="charGrid"></div>
+    <div class="restore-row" id="restoreRow" style="display:none">
+      <span class="hint">שחזור דמות שנמחקה:</span>
+      <select id="restoreSel"></select>
+      <button class="btn sec small" id="restoreBtn">שחזר</button>
+    </div>
+  </div>
   <div class="two">
     <div class="card">
       <h2>שכפול קול מהקלטה</h2>
       <div class="sub">8–10 שניות של דיבור נקי, בלי מוזיקה. אפשר הקלטה ארוכה יותר — התוכנה תבחר את הקטע הנקי ביותר.</div>
       <div class="row"><input type="text" id="cloneName" placeholder="שם הדמות" style="flex:1"></div>
       <div class="row"><input type="file" id="cloneFile" accept="audio/*,video/*"></div>
+      <div class="read-card" id="readCard">
+        <div class="read-head"><span class="hint">להקלטה במיקרופון: קרא/י את הטקסט בקול טבעי ובקצב רגיל</span>
+          <button class="btn sec small" id="readNext" title="טקסט אחר">↻ טקסט אחר</button></div>
+        <div class="read-text" id="readText" lang="he"></div>
+        <div class="hint">הטקסט כולל את כל הצלילים של העברית, שאלה וקריאה, כדי שהמודל ילמד את הקול בדיוק. אחרי ההקלטה הוא נכנס לבד לתמלול.</div>
+      </div>
       <div class="row"><button class="btn sec" id="recBtn">● הקלט מהמיקרופון</button><span class="status" id="recStatus"></span></div>
       <h3>תמלול ההקלטה <span class="hint">(לא חובה)</span></h3>
       <textarea id="cloneText" class="small" placeholder="מה נאמר בהקלטה, מילה במילה…"></textarea>
@@ -753,6 +785,7 @@
     <button class="chip" data-go="setComputer">מחשב ומודלים</button>
     <button class="chip" data-go="setWork">ביצועים ושמירה</button>
     <button class="chip" data-go="setSearch">חיפוש מודלים</button>
+    <button class="chip" data-go="setApis">חיבורי API</button>
     <button class="chip" data-go="setLlm">מודל שפה</button>
     <button class="chip" data-go="setMcp">סוכני AI</button>
     <button class="chip" data-go="setLook">עיצוב</button>
@@ -826,6 +859,36 @@
       <span class="status" id="msStatus"></span>
     </div>
     <div id="msResults" style="margin-top:12px"></div>
+  </div>
+
+  <div class="card" id="setApis">
+    <h2>חיבורי API לשירותי קול</h2>
+    <div class="sub">אפשר להוסיף שירות בענן לכל סוג עבודה, עם המפתח שלך: קול להקראה (למשל Fish Audio), מנוע אפקטים או מנוע תמלול. החיבור מופיע ליד המודלים המקומיים, ואפשר לבחור אותו לכל דמות.</div>
+    <div id="apiList" class="api-list"></div>
+    <details id="apiForm" class="api-form">
+      <summary class="btn sec" id="apiAddBtn">+ הוסף חיבור</summary>
+      <div class="setgrid" style="margin-top:12px">
+        <label>סוג</label><select id="apiKind"></select>
+        <label>שירות</label><select id="apiProv"></select>
+        <label>שם</label><input type="text" id="apiName" placeholder="למשל: Fish · הקריין">
+        <label>מפתח API</label>
+        <div class="row" style="margin:0"><input type="password" id="apiKey" dir="ltr" autocomplete="off" style="flex:1;min-width:200px">
+          <a id="apiKeysLink" class="hint" target="_blank" rel="noopener">איפה מוצאים מפתח?</a></div>
+        <label>מודל</label><div><input type="text" id="apiModel" dir="ltr" list="apiModels" style="width:100%"><datalist id="apiModels"></datalist></div>
+        <label id="apiVoiceL">קול</label><div id="apiVoiceBox"><input type="text" id="apiVoice" dir="ltr" style="width:100%"><div class="hint" id="apiVoiceHint"></div></div>
+        <label id="apiUrlL">כתובת שרת</label><input type="text" id="apiUrl" dir="ltr">
+      </div>
+      <div class="row">
+        <button class="btn sec" id="apiTest">בדוק חיבור</button>
+        <button class="btn" id="apiSave">שמור חיבור</button>
+        <button class="btn sec" id="apiCancel">ביטול</button>
+        <span class="status" id="apiStatus"></span>
+      </div>
+    </details>
+    <div class="setgrid" style="margin-top:14px">
+      <label>מנוע תמלול</label><select id="asrApi"></select>
+    </div>
+    <div class="hint" style="margin-top:10px">המפתח נשמר רק במחשב הזה. בשימוש בחיבור נשלחים לשירות הטקסט, ובשכפול קול גם הקלטת הדמות. השירותים גובים לפי השימוש, לפי התנאים שלהם. שכפלו רק קולות שיש לכם רשות להשתמש בהם.</div>
   </div>
 
   <div class="card" id="setLlm">
@@ -939,6 +1002,9 @@
 
 <script>
 /* ================= basics ================= */
+// A dialog inside a hidden tab opens as an invisible modal that blocks the whole page
+// (e.g. installing a sound engine from Settings), so every dialog lives at the top level.
+document.querySelectorAll("dialog").forEach(d => document.body.append(d));
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls = "", text = "") => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 const setStatus = (id, msg, kind = "") => { const e = $(id); e.textContent = msg; e.className = "status " + kind; };
@@ -1145,6 +1211,7 @@ async function loadSettings() {
   SET = j.settings; PROVIDERS = j.providers; META = { version: j.version, output_default: j.output_default, output_dir: j.output_dir };
   theme = { ...THEME_DEFAULT, ...SET.theme }; applyTheme(theme); fillThemeForm();
   fillUpdates(); fillLlm(); fillWork();
+  loadApis().catch(() => {});
   document.querySelectorAll("#asrDev .chip").forEach(b => b.classList.toggle("on", b.dataset.v === SET.models.asr_device));
   if (app().check_updates_on_start && app().update_repo) checkUpdate(true);
 }
@@ -1217,6 +1284,8 @@ function modelRow(m) {
     } else {
       const names = { stopped: "מותקן · לא טעון", loading: "טוען…", ready: "מוכן ✓", busy: "עובד…", error: "שגיאה" };
       row.append(el("span", "badge" + (st.status === "ready" ? " ok" : st.status === "error" ? " warn" : ""), names[st.status] || "מותקן"));
+      if (st.status === "stopped" || st.status === "error") row.append(loadButton("/api/engines/qwen/start", () => ENGINES?.qwen, "QwenTTS-he"));
+      if (st.status === "error" && st.error) row.title = st.error;
       const rm = el("button", "btn sec small", "הסר");
       rm.onclick = async () => {
         if (!confirm(`להסיר את QwenTTS-he? זה מוחק כ־${m.size} מהמחשב. אפשר להתקין שוב בכל זמן.`)) return;
@@ -1233,6 +1302,8 @@ function modelRow(m) {
     else {
       const names = { stopped: "מותקן · לא טעון", loading: "טוען…", ready: "מוכן ✓", busy: "עובד…", error: "שגיאה" };
       row.append(el("span", "badge" + (st.status === "ready" ? " ok" : st.status === "error" ? " warn" : ""), names[st.status] || "מותקן"));
+      if (st.status === "stopped" || st.status === "error") row.append(loadButton(`/api/engines/sfx/${id}/start`, () => ENGINES?.sfx?.[id], m.name));
+      if (st.status === "error" && st.error) row.title = st.error;
       const rm = el("button", "btn sec small", "הסר");
       rm.onclick = async () => {
         if (!confirm(`להסיר את ${m.name}? זה מוחק כ־${m.size} מהמחשב. הצלילים שיצרת נשארים.`)) return;
@@ -1279,11 +1350,19 @@ async function loadEngines() {
       o.disabled = !ok; o.textContent = ok ? label : `${label.split(" · ")[0]} · להתקנה בהגדרות`;
       if (!ok && $(id).value === eng) $(id).value = "auto";
     }
+    const keep = $(id).value; syncApiOptions($(id)); $(id).value = [...$(id).options].some(o => o.value === keep) ? keep : "auto";
   }
   fishHint();
 }
 const charEngine = (id) => CHARS.find(c => c.id === id)?.engine || "blue";
 const VOICE_LABELS = { blue: "BlueV3 · מהיר", qwen: "QwenTTS-he · הכי ברור, איטי", fish: "Fish S2-Pro · רגשות, איטי" };
+const apiVoices = () => (ENGINES?.apis || []).filter(c => c.kind === "tts");
+const engineLabel = (id) => VOICE_LABELS[id] || (apiVoices().find(c => `api:${c.id}` === id)?.name + " · API") || id;
+/** Keep the "api:<id>" options of a voice-engine select in step with the saved connections. */
+function syncApiOptions(sel) {
+  sel.querySelectorAll('option[value^="api:"]').forEach(o => o.remove());
+  apiVoices().forEach(c => sel.add(new Option(`${c.name} · API`, `api:${c.id}`)));
+}
 function fishHint() {
   const e = $("engine").value, on = e === "fish" || (e === "auto" && charEngine($("voice").value) === "fish");
   document.body.classList.toggle("fish-on", !!ENGINES?.fish?.installed && on);
@@ -1306,6 +1385,27 @@ $("fishGo").onclick = async () => {
   } catch (e) { setStatus("fishStatus", e.message + " — אפשר ללחוץ שוב, ההתקנה תמשיך מאיפה שעצרה", "err"); $("fishGo").disabled = false; }
   finally { $("fishAccept").disabled = false; }
 };
+/** "Load now" for an engine that runs in its own process: starts it, then follows its status until it is ready. */
+function loadButton(path, state, name) {
+  const b = el("button", "btn sec small", "טען עכשיו");
+  b.onclick = async () => {
+    b.disabled = true; b.textContent = "טוען…";
+    try {
+      await api(path);
+      toast(`טוען את ${name}… בפעם הראשונה אחרי הפעלת המחשב זה יכול לקחת כדקה וחצי`);
+      for (let i = 0; i < 200; i++) {
+        await new Promise(r => setTimeout(r, 2000));
+        await loadEngines();
+        const st = state()?.status;
+        b.textContent = `טוען… ${(i + 1) * 2} שניות`;
+        if (st === "ready" || st === "busy") { toast(`${name} מוכן ✓`); break; }
+        if (st === "error") { setStatus("modelStatus", `${name}: ${state()?.error || "לא נטען"}`, "err"); break; }
+      }
+    } catch (e) { setStatus("modelStatus", e.message, "err"); }
+    loadSystem();
+  };
+  return b;
+}
 async function startFish() {
   try { await api("/api/engines/fish/start"); toast("טוען את מנוע Fish… (כדקה וחצי)");
         const t = setInterval(async () => { await loadEngines(); if (["ready", "error"].includes(ENGINES?.fish?.status)) { clearInterval(t); loadSystem(); } }, 3000);
@@ -1454,6 +1554,86 @@ $("llmTest").onclick = async () => {
     setStatus("llmStatus", `החיבור עובד · תשובה תוך ${j.seconds} שניות`, "ok");
   } catch (e) { setStatus("llmStatus", e.message, "err"); } finally { $("llmTest").disabled = false; }
 };
+/* --- API connections (cloud voices, sound effects, transcription) --- */
+let APIS = null, apiEditId = "";
+const KIND_HINT = { tts: "מופיע בבחירת מודל הקול של הדמויות ובהקראה", sfx: "מופיע בבחירת המנוע במסך האפקטים", asr: "אפשר לבחור אותו כמנוע התמלול למטה" };
+async function loadApis() {
+  APIS = await getJSON("/api/apis");
+  const list = $("apiList"); list.innerHTML = "";
+  if (!APIS.connections.length) list.append(el("div", "hint", "עוד אין חיבורים. לחץ \"הוסף חיבור\" כדי לחבר שירות כמו Fish Audio."));
+  for (const c of APIS.connections) {
+    const p = APIS.providers[c.provider], row = el("div", "api-item");
+    row.append(el("span", "badge ok", APIS.kinds[c.kind]), el("b", "", c.name),
+      el("span", "hint", `${p.name} · ${c.model}${c.voice ? " · קול " + c.voice : ""} · ${KIND_HINT[c.kind]}`));
+    const st = el("span", "status"), t = el("button", "btn sec small", "בדוק"), e = el("button", "btn sec small", "ערוך"),
+      d = el("button", "btn sec small", "מחק");
+    t.onclick = async () => { st.textContent = "בודק…"; st.className = "status";
+      try { const j = await (await api("/api/apis/test", { data: JSON.stringify(c) })).json(); st.textContent = j.message; st.className = "status ok"; }
+      catch (ex) { st.textContent = ex.message; st.className = "status err"; } };
+    e.onclick = () => openApiForm(c);
+    d.onclick = async () => {
+      if (!confirm(`למחוק את החיבור "${c.name}"? דמויות שמשתמשות בו יחזרו ל־BlueV3.`)) return;
+      await fetch(`/api/apis/${c.id}`, { method: "DELETE" }); toast("החיבור נמחק");
+      await loadApis(); await loadEngines(); loadChars?.(); if (SFX) loadSfx();
+    };
+    row.append(t, e, d, st); list.append(row);
+  }
+  const asr = $("asrApi"); asr.innerHTML = ""; asr.add(new Option("מקומי במחשב (Whisper)", ""));
+  APIS.connections.filter(c => c.kind === "asr").forEach(c => asr.add(new Option(`${c.name} · API`, c.id)));
+  asr.value = APIS.asr_api || "";
+  if (!$("apiKind").options.length) Object.entries(APIS.kinds).forEach(([k, v]) => $("apiKind").add(new Option(v, k)));
+}
+function fillApiProviders() {
+  const kind = $("apiKind").value, sel = $("apiProv"), keep = sel.value; sel.innerHTML = "";
+  Object.entries(APIS.providers).filter(([, p]) => p.kinds[kind]).forEach(([id, p]) => sel.add(new Option(p.name, id)));
+  if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
+  fillApiModels();
+}
+function fillApiModels() {
+  const p = APIS.providers[$("apiProv").value], k = p.kinds[$("apiKind").value];
+  $("apiModels").innerHTML = ""; k.models.forEach(m => $("apiModels").append(new Option(m, m)));
+  if (!k.models.includes($("apiModel").value)) $("apiModel").value = k.models[0];
+  const voice = $("apiKind").value === "tts";
+  $("apiVoiceL").style.display = $("apiVoiceBox").style.display = voice ? "" : "none";
+  $("apiVoiceHint").textContent = k.voice_hint || ""; $("apiVoice").placeholder = k.voice_default || "";
+  const custom = $("apiProv").value === "openai";
+  $("apiUrlL").style.display = $("apiUrl").style.display = custom ? "" : "none";
+  if (!custom || !$("apiUrl").value) $("apiUrl").value = p.base_url;
+  $("apiKeysLink").href = p.keys_url;
+}
+function openApiForm(c = null) {
+  apiEditId = c?.id || ""; $("apiForm").open = true;
+  $("apiKind").value = c?.kind || "tts"; fillApiProviders();
+  if (c) { $("apiProv").value = c.provider; fillApiModels(); }
+  $("apiName").value = c?.name || ""; $("apiKey").value = c?.key || ""; $("apiModel").value = c?.model || $("apiModel").value;
+  $("apiVoice").value = c?.voice || ""; if (c) $("apiUrl").value = c.base_url;
+  $("apiKind").disabled = $("apiProv").disabled = !!c;
+  setStatus("apiStatus", ""); $("apiForm").scrollIntoView({ behavior: "smooth", block: "center" });
+}
+const apiFormData = () => JSON.stringify({ id: apiEditId, kind: $("apiKind").value, provider: $("apiProv").value,
+  name: $("apiName").value, key: $("apiKey").value, model: $("apiModel").value, voice: $("apiVoice").value, base_url: $("apiUrl").value });
+$("apiAddBtn").onclick = (ev) => { ev.preventDefault(); if ($("apiForm").open) { $("apiForm").open = false; return; } openApiForm(); };
+$("apiCancel").onclick = () => { $("apiForm").open = false; };
+$("apiKind").onchange = fillApiProviders;
+$("apiProv").onchange = () => { $("apiUrl").value = ""; fillApiModels(); };
+$("apiTest").onclick = async () => {
+  setStatus("apiStatus", "בודק…");
+  try { const j = await (await api("/api/apis/test", { data: apiFormData() })).json(); setStatus("apiStatus", j.message, "ok"); }
+  catch (e) { setStatus("apiStatus", e.message, "err"); }
+};
+$("apiSave").onclick = async () => {
+  $("apiSave").disabled = true;
+  try {
+    const j = await (await api("/api/apis", { data: apiFormData() })).json();
+    toast(`החיבור "${j.connection.name}" נשמר ✓`); $("apiForm").open = false;
+    await loadApis(); await loadEngines(); loadChars?.(); if (SFX) loadSfx();
+  } catch (e) { setStatus("apiStatus", e.message, "err"); } finally { $("apiSave").disabled = false; }
+};
+$("asrApi").onchange = async () => {
+  try { await api("/api/apis/asr", { cid: $("asrApi").value }); toast($("asrApi").value ? "התמלול יעבור דרך השירות שבחרת ✓" : "התמלול יחזור למודל המקומי ✓"); }
+  catch (e) { toast(e.message); }
+};
+
 $("llmSave").onclick = async () => {
   try { await saveSettings({ llm: { ...llmFields(), model: $("llmModel").value.trim() } }); $("llmKey").value = SET.llm.api_key; setStatus("llmStatus", "נשמר", "ok"); }
   catch (e) { setStatus("llmStatus", e.message, "err"); }
@@ -1537,28 +1717,44 @@ async function loadChars() {
       const ok = id === "blue" || !!ENGINES?.[id]?.installed;
       const o = new Option(ok ? label : `${label.split(" · ")[0]} · להתקנה בהגדרות`, id); o.disabled = !ok; es.add(o);
     }
-    es.value = c.engine || "blue";
+    syncApiOptions(es);
+    es.value = [...es.options].some(o => o.value === c.engine) ? c.engine : "blue";
     es.onchange = async () => {
       try { await api(`/api/characters/${c.id}/engine`, { engine: es.value }); c.engine = es.value; fishHint();
-            toast(`${c.name} תדבר מעכשיו ב־${VOICE_LABELS[es.value].split(" · ")[0]}`); }
+            toast(`${c.name} תדבר מעכשיו ב־${engineLabel(es.value).split(" · ")[0]}`); }
       catch (e) { toast(e.message); es.value = c.engine || "blue"; }
     };
     eng.append(es); d.append(eng);
     const acts = el("div", "acts"), play = el("button", "btn sec small", "▶ דוגמה");
     play.onclick = () => sample(c.id, play); acts.append(play);
-    if (c.source !== "קול מובנה") {
-      const del = el("button", "btn sec small", "מחק");
-      del.onclick = async () => {
-        if (!confirm(`למחוק את הדמות "${c.name}"? היא תועבר לתיקיית characters_deleted ואפשר לשחזר.`)) return;
-        await fetch(`/api/characters/${c.id}`, { method: "DELETE" }); loadChars();
-      };
-      acts.append(del);
-    }
+    const del = el("button", "btn sec small", "מחק");
+    del.onclick = async () => {
+      const builtIn = c.source === "קול מובנה";
+      if (!confirm(builtIn ? `להסיר את "${c.name}" מהרשימה? אפשר להחזיר אותה בכל רגע בשורת השחזור בתחתית.`
+                           : `למחוק את הדמות "${c.name}"? היא נשמרת בצד, ואפשר לשחזר אותה בשורת השחזור בתחתית.`)) return;
+      const r = await fetch(`/api/characters/${c.id}`, { method: "DELETE" });
+      if (!r.ok) { toast((await r.json()).detail || "המחיקה נכשלה"); return; }
+      toast(`"${c.name}" נמחקה. אפשר לשחזר אותה למטה`); loadChars();
+    };
+    acts.append(del);
     d.append(acts); grid.append(d);
   });
   if (stSpeakers.length) renderCast();  // new clones/mixes show up in the story cast
   showVoice();
+  loadRemoved();
 }
+async function loadRemoved() {
+  let list = [];
+  try { list = await getJSON("/api/characters/removed"); } catch {}
+  const sel = $("restoreSel"); sel.innerHTML = "";
+  list.forEach(c => sel.add(new Option(`${c.name} · ${c.source}`, c.id)));
+  $("restoreRow").style.display = list.length ? "" : "none";
+}
+$("restoreBtn").onclick = async () => {
+  const id = $("restoreSel").value; if (!id) return;
+  try { const j = await (await api(`/api/characters/${id}/restore`)).json(); toast(`"${j.name}" חזרה לרשימה ✓`); loadChars(); }
+  catch (e) { toast(e.message); }
+};
 
 const sampleAudio = new Audio();
 async function sample(id, btn) {
@@ -1854,6 +2050,18 @@ $("stRender").onclick = async () => {
 
 /* ================= cloning ================= */
 let recorder = null, recBlob = null;
+// Phonetically rich passages with full nikud, about 12 seconds each: every Hebrew consonant and vowel,
+// a question and an exclamation, so a cloned voice learns all its sounds and its intonation.
+const READ_TEXTS = ["בַּבֹּקֶר הַצָּלוּל יָצָאתִי לַגִּנָּה. צִפּוֹר קְטַנָּה שָׁרָה עַל עֵץ הַזַּיִת, וְחָתוּל גָּדוֹל וְעַצְלָן הִתְמַתַּח מוּל הַשֶּׁמֶשׁ. פָּתַחְתִּי סֵפֶר חָדָשׁ, שָׁתִיתִי כּוֹס קָפֶה חַם, וְשָׁאַלְתִּי אֶת עַצְמִי: אֵיפֹה שַׂמְתִּי אֶת הַמַּפְתְּחוֹת?", "הַיֶּלֶד רָץ לַחוֹף עִם כֶּלֶב שָׁחֹר וּמָהִיר. הַגַּלִּים הִכּוּ בַּסְּלָעִים, וְהָרוּחַ הֵבִיאָה רֵיחַ שֶׁל מֶלַח וְדָגִים. \"בּוֹאוּ נִבְנֶה אַרְמוֹן מֵחוֹל!\" קָרָא בְּשִׂמְחָה, וְאִמָּא עָנְתָה בְּחִיּוּךְ: \"רַק אַל תִּשְׁכְּחוּ לַחֲזֹר בַּזְּמַן.\"", "בַּהַרְצָאָה הַיּוֹם נִבְדֹּק שְׁאֵלָה מְעַנְיֶנֶת: אֵיךְ מִשְׁתַּנָּה הַשָּׂפָה לְאֹרֶךְ הַדּוֹרוֹת? נַשְׁוֶה בֵּין טֶקְסְטִים עַתִּיקִים לַחֲדָשִׁים, נַקְשִׁיב לְהַקְלָטוֹת שֶׁל דּוֹבְרִים צְעִירִים וּזְקֵנִים, וּנְנַסֶּה לְהָבִין מָה גּוֹרֵם לְמִלִּים לְהֵעָלֵם, וְלַאֲחֵרוֹת לְהִוָּלֵד."];
+let readIdx = Math.floor(Math.random() * READ_TEXTS.length);
+const plainHebrew = (t) => t.replace(/[\u0591-\u05C7]/g, "");
+function showReadText() { $("readText").textContent = READ_TEXTS[readIdx]; }
+$("readNext").onclick = () => {
+  const before = plainHebrew(READ_TEXTS[readIdx]);
+  readIdx = (readIdx + 1) % READ_TEXTS.length; showReadText();
+  if ($("cloneText").value.trim() === before) $("cloneText").value = "";  // the old passage's transcript no longer fits
+};
+showReadText();
 $("recBtn").onclick = async () => {
   if (recorder?.state === "recording") { recorder.stop(); return; }
   try {
@@ -1861,15 +2069,18 @@ $("recBtn").onclick = async () => {
     recorder = new MediaRecorder(stream);
     recorder.ondataavailable = e => chunks.push(e.data);
     recorder.onstop = () => {
-      stream.getTracks().forEach(t => t.stop());
+      stream.getTracks().forEach(t => t.stop()); $("readCard").classList.remove("live");
+      // what was read is the transcript (the user can fix it if they changed words)
+      const said = plainHebrew(READ_TEXTS[readIdx]), cur = $("cloneText").value.trim();
+      if (!cur || READ_TEXTS.some(t => plainHebrew(t) === cur)) $("cloneText").value = said;
       recBlob = new Blob(chunks, { type: recorder.mimeType });
       $("recBtn").textContent = "● הקלט שוב"; $("recBtn").classList.remove("rec"); setStatus("recStatus", "ההקלטה מוכנה", "ok");
     };
     recorder.start(); recBlob = null;
-    $("recBtn").textContent = "■ עצור"; $("recBtn").classList.add("rec");
+    $("recBtn").textContent = "■ עצור"; $("recBtn").classList.add("rec"); $("readCard").classList.add("live");
     const t0 = Date.now(), tick = setInterval(() => {
       if (recorder.state !== "recording") return clearInterval(tick);
-      setStatus("recStatus", `מקליט… ${Math.round((Date.now() - t0) / 1000)} שניות (מומלץ 10)`);
+      setStatus("recStatus", `מקליט… ${Math.round((Date.now() - t0) / 1000)} שניות · קרא/י את כל הטקסט ואז לחצ/י עצור`);
     }, 500);
   } catch (e) { setStatus("recStatus", "אין גישה למיקרופון: " + e.message, "err"); }
 };
@@ -2167,16 +2378,24 @@ function openSfxInstall(id) {
   else t.append(el("span", "", "רישיון Stability AI Community: חינם למחקר, ללימודים ולשימוש אישי, ולעסקים עם הכנסה של פחות ממיליון דולר בשנה. מעל זה צריך רישיון מ־Stability AI. המודל כולל רכיב של Google (T5Gemma) לפי תנאי Gemma."));
   const a = el("a", "", " לקריאת הרישיון"); a.href = e.license_url; a.target = "_blank"; a.rel = "noopener"; t.append(a);
   $("sfxTokenBox").style.display = e.gated ? "" : "none"; $("sfxToken").value = "";
+  setStatus("sfxTokenStatus", SET?.models?.hf_token ? "יש אסימון שמור. אפשר ללחוץ \"בדוק גישה\" או ישר להתקין" : "");
   $("sfxAccept").checked = false; $("sfxInstGo").disabled = true; setStatus("sfxInstStatus", ""); $("sfxInstProg").style.display = "none";
   $("sfxLic").showModal();
 }
 $("sfxAccept").onchange = () => $("sfxInstGo").disabled = !$("sfxAccept").checked;
 $("sfxLicClose").onclick = () => $("sfxLic").close();
+$("sfxCheck").onclick = async () => {
+  $("sfxCheck").disabled = true; setStatus("sfxTokenStatus", "בודק מול Hugging Face…");
+  try {
+    const j = await (await api(`/api/engines/sfx/${sfxInstId}/check`, { token: $("sfxToken").value.trim() })).json();
+    setStatus("sfxTokenStatus", `יש גישה ✓ (חשבון ${j.user}). האסימון נשמר`, "ok"); $("sfxToken").value = "";
+    SET.models.hf_token = "••••";
+  } catch (e) { setStatus("sfxTokenStatus", e.message, "err"); } finally { $("sfxCheck").disabled = false; }
+};
 $("sfxInstGo").onclick = async () => {
   $("sfxInstGo").disabled = true; $("sfxInstProg").style.display = "";
   try {
-    if ($("sfxToken").value.trim()) await saveSettings({ models: { hf_token: $("sfxToken").value.trim() } });
-    const { job } = await (await api(`/api/engines/sfx/${sfxInstId}/install`, { accept_license: true })).json();
+    const { job } = await (await api(`/api/engines/sfx/${sfxInstId}/install`, { accept_license: true, token: $("sfxToken").value.trim() })).json();
     await pollJob(job, s => { $("sfxInstProg").value = s.done; setStatus("sfxInstStatus", `${Math.round(s.done)}% · ${s.current}`); }, 2000);
     setStatus("sfxInstStatus", "המנוע הותקן ✓", "ok"); await loadEngines(); loadSfx(); loadSystem().catch(() => {});
   } catch (e) { setStatus("sfxInstStatus", e.message + " — אפשר ללחוץ שוב, ההתקנה תמשיך מאיפה שעצרה", "err"); $("sfxInstGo").disabled = false; }

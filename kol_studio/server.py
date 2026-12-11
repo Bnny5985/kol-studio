@@ -9,10 +9,12 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
 import time
+import types
 import uuid
 from pathlib import Path
 
@@ -32,6 +34,7 @@ from phonikud_onnx import Phonikud
 from renikud_onnx import G2P
 from scipy.signal import resample_poly
 
+from . import api_providers as apis
 from . import docs, fish_engine, latin, models_setup, paths, qwen_engine, sfx_engine, sfx_library, story
 from . import settings as cfg
 
@@ -146,7 +149,23 @@ def asr(force_cpu: bool = False) -> WhisperModel:
 
 def transcribe_any(audio, **kw):
     """Transcribe on the GPU when possible. CTranslate2's MPS backend is experimental: on an error there,
-    switch to the CPU for good and retry once. A bad file still fails, as a clear message."""
+    switch to the CPU for good and retry once. A bad file still fails, as a clear message.
+    With a transcription API chosen in Settings, the file goes to that service instead."""
+    conn = api_conn(SETTINGS["models"].get("asr_api", ""), "asr")
+    if conn:
+        path, tmp = audio, None
+        if not isinstance(audio, str | Path):  # samples (e.g. a recording being cloned): send them as WAV
+            tmp = paths.TMP / f"asr_{uuid.uuid4().hex}.wav"
+            sf.write(tmp, audio, 16000, subtype="PCM_16")
+            path = tmp
+        try:
+            segs, dur = apis.transcribe(conn, path, kw.get("language") or "he")
+        except apis.ApiError as ex:
+            raise HTTPException(502, str(ex)) from None
+        finally:
+            if tmp:
+                tmp.unlink(missing_ok=True)
+        return segs, types.SimpleNamespace(duration=dur or (segs[-1].end if segs else 0.0))
     if not models_setup.installed(models_setup.ASR_PACK.get(SETTINGS["models"]["asr"], "asr")) \
             and not models_setup.installed("asr"):
         raise HTTPException(409, "מודל התמלול לא מותקן — אפשר להוריד אותו בהגדרות")
@@ -409,8 +428,42 @@ def qwen_synth(text: str, character: str) -> tuple[np.ndarray, int]:
     return samples, sr
 
 
+def api_conn(cid: str, kind: str) -> dict | None:
+    """A saved API connection of this kind; accepts "api:<id>" or the bare id."""
+    cid = cid.removeprefix("api:")
+    return next((c for c in SETTINGS["apis"] if c["id"] == cid and c["kind"] == kind), None) if cid else None
+
+
+def api_synth(text: str, character: str, engine: str) -> tuple[np.ndarray, int]:
+    conn = api_conn(engine, "tts")
+    if not conn:
+        raise HTTPException(400, "חיבור ה־API הזה נמחק. אפשר לבחור מודל אחר לדמות")
+    ref = None
+    if conn["provider"] == "fish" and not conn.get("voice"):
+        engines()  # BlueV3 makes the voice reference for built-in characters
+        ref = fish_ref(character)
+    try:
+        return apis.speak(conn, text, ref)
+    except apis.ApiError as ex:
+        raise HTTPException(502, str(ex)) from None
+
+
 def render_line(line, voice: str, speed: float, engine: str) -> tuple[np.ndarray, int]:
     chosen = engine_for(voice, engine)
+    if chosen.startswith("api:"):
+        conn = api_conn(chosen, "tts")
+        if not apis.supports_tags(conn):
+            return story.render_line(lambda text, _speed: api_synth(text, voice, chosen), line, speed, sfx=sfx_clip)
+        parts, sr = [], 44100
+        for kind, value in story.fish_segments(line):  # emotion tags go to the service as they are
+            if kind == "pause":
+                parts.append(story.silence(value, sr))
+            elif kind == "sfx":
+                parts.append(sfx_clip(value, sr))
+            elif kind == "text":
+                samples, sr = api_synth(value, voice, chosen)
+                parts.append(samples)
+        return (np.concatenate(parts) if parts else story.silence(0.1, sr)), sr
     if chosen == "qwen":  # no speed control in the model: the story's pitch and voice effects still apply
         return story.render_line(lambda text, _speed: qwen_synth(add_nikud(text), voice), line, speed, sfx=sfx_clip)
     if chosen != "fish":
@@ -436,7 +489,9 @@ def speak(text: str = Form(...), character: str = Form("noa"), speed: float = Fo
         raise HTTPException(400, "אין טקסט")
     t0 = time.time()
     chosen = engine_for(character, engine)
-    if chosen == "fish":
+    if chosen.startswith("api:"):  # cloud voices read plain Hebrew well; nikud is sent only if the user wrote it
+        samples, sr = api_synth(text, character, chosen)
+    elif chosen == "fish":
         samples, sr = fish_synth(nikud_keep_tags(text) if auto_nikud else text, character)
     elif chosen == "qwen":
         samples, sr = qwen_synth(add_nikud(text) if auto_nikud else text, character)
@@ -531,6 +586,10 @@ def char_engines() -> dict:
 
 def engine_for(char_id: str, engine: str = "auto") -> str:
     """The engine a line is spoken with: the one asked for, or the character's own ("auto")."""
+    if engine.startswith("api:"):
+        if not api_conn(engine, "tts"):
+            raise HTTPException(400, "חיבור ה־API הזה לא קיים. אפשר להוסיף אותו בהגדרות ← חיבורי API")
+        return engine
     if engine in VOICE_ENGINES:
         if not engine_installed(engine):
             raise HTTPException(503, f"מנוע {ENGINE_NAMES[engine]} לא מותקן — אפשר להתקין אותו בהגדרות ← מחשב ומודלים")
@@ -540,13 +599,26 @@ def engine_for(char_id: str, engine: str = "auto") -> str:
 
 
 def engine_installed(engine: str) -> bool:
+    if engine.startswith("api:"):
+        return api_conn(engine, "tts") is not None
     return engine == "blue" or {"fish": fish_engine.installed, "qwen": qwen_engine.installed}[engine]()
+
+
+HIDDEN_PRESETS = paths.DATA / "hidden_presets.json"  # built-in voices the user removed from the list
+
+
+def hidden_presets() -> list[str]:
+    try:
+        return [h for h in json.loads(HIDDEN_PRESETS.read_text()) if h in PRESETS]
+    except (OSError, ValueError):
+        return []
 
 
 @app.get("/api/characters")
 def characters():
     eng = char_engines()
-    out = [{"id": k, "name": v, "source": "קול מובנה"} for k, v in PRESETS.items()]
+    hidden = set(hidden_presets())
+    out = [{"id": k, "name": v, "source": "קול מובנה"} for k, v in PRESETS.items() if k not in hidden]
     for d in sorted(CHARS.iterdir(), key=lambda p: p.stat().st_mtime):
         m = d / "character.json"
         if m.exists():
@@ -558,10 +630,12 @@ def characters():
 
 @app.post("/api/characters/{cid}/engine")
 def set_character_engine(cid: str, engine: str = Form(...)):
-    if engine not in VOICE_ENGINES:
+    if engine not in VOICE_ENGINES and not engine.startswith("api:"):
         raise HTTPException(400, "מודל לא מוכר")
     voice_payload(cid)  # validates the id
     if not engine_installed(engine):
+        if engine.startswith("api:"):
+            raise HTTPException(400, "חיבור ה־API הזה לא קיים")
         raise HTTPException(400, f"מנוע {ENGINE_NAMES[engine]} לא מותקן — אפשר להתקין אותו בהגדרות ← מחשב ומודלים")
     eng = char_engines()
     eng[cid] = engine
@@ -654,11 +728,44 @@ def mix(name: str = Form(...), a: str = Form(...), b: str = Form(...), ratio: fl
 
 @app.delete("/api/characters/{cid}")
 def delete_character(cid: str):
+    if len(characters()) <= 1:
+        raise HTTPException(400, "זו הדמות האחרונה. צריך להשאיר לפחות דמות אחת")
+    if cid in PRESETS:  # a built-in voice is only hidden: its voice ships with the app
+        HIDDEN_PRESETS.write_text(json.dumps(sorted({*hidden_presets(), cid})))
+        return {"ok": True}
     if not CHAR_ID.fullmatch(cid) or not (CHARS / cid).is_dir():
         raise HTTPException(400, "אי אפשר למחוק את הדמות הזו")
     paths.CHARS_DELETED.mkdir(exist_ok=True)
-    (CHARS / cid).rename(paths.CHARS_DELETED / cid)  # kept, not destroyed: can be restored by moving it back
+    dest = paths.CHARS_DELETED / cid
+    if dest.exists():  # deleted once before and restored: keep only the newest copy
+        shutil.rmtree(dest)
+    (CHARS / cid).rename(dest)  # kept, not destroyed: can be restored
     return {"ok": True}
+
+
+@app.get("/api/characters/removed")
+def removed_characters():
+    """Built-in voices that were hidden and characters that were deleted: what the restore list offers."""
+    out = [{"id": k, "name": PRESETS[k], "source": "קול מובנה"} for k in hidden_presets()]
+    if paths.CHARS_DELETED.is_dir():
+        for d in sorted(paths.CHARS_DELETED.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
+            m = d / "character.json"
+            if CHAR_ID.fullmatch(d.name) and m.exists() and not (CHARS / d.name).exists():
+                with contextlib.suppress(ValueError):
+                    out.append({"id": d.name, "name": json.loads(m.read_text())["name"], "source": "דמות שנמחקה"})
+    return out
+
+
+@app.post("/api/characters/{cid}/restore")
+def restore_character(cid: str):
+    if cid in PRESETS:
+        HIDDEN_PRESETS.write_text(json.dumps([h for h in hidden_presets() if h != cid]))
+        return {"ok": True, "name": PRESETS[cid]}
+    src = paths.CHARS_DELETED / cid
+    if not CHAR_ID.fullmatch(cid) or not (src / "character.json").exists() or (CHARS / cid).exists():
+        raise HTTPException(400, "אין דמות כזו לשחזור")
+    src.rename(CHARS / cid)
+    return {"ok": True, "name": json.loads((CHARS / cid / "character.json").read_text())["name"]}
 
 
 # --- stories: several characters + stage directions ---
@@ -668,7 +775,9 @@ def cast_of(cast_json: str, speakers: list[str]) -> dict:
         cast = json.loads(cast_json or "{}")
     except json.JSONDecodeError:
         cast = {}
-    return {s: cast.get(s) or DEFAULT_CAST[i % len(DEFAULT_CAST)] for i, s in enumerate(speakers)}
+    hidden = set(hidden_presets())  # an unassigned speaker gets a voice that is still in the list
+    pool = [c for c in DEFAULT_CAST if c not in hidden] or [c["id"] for c in characters()]
+    return {s: cast.get(s) or pool[i % len(pool)] for i, s in enumerate(speakers)}
 
 
 def line_synth(voice: str):
@@ -768,7 +877,7 @@ def sfx_root() -> Path:
 
 def sfx_default_engine() -> str:
     pref = SETTINGS["models"].get("sfx_engine", "")
-    ready = [e for e in sfx_engine.ENGINES if sfx_engine.installed(e)]
+    ready = [e for e, v in sfx_engines_all().items() if v["installed"]]
     if pref in ready:
         return pref
     if not ready:
@@ -802,7 +911,7 @@ def sfx_llm():
 
 @app.get("/api/sfx/catalogue")
 def sfx_catalogue():
-    return {**sfx_library.catalogue(), "engines": sfx_engine.status(), "llm": bool(SETTINGS["llm"].get("model")),
+    return {**sfx_library.catalogue(), "engines": sfx_engines_all(), "llm": bool(SETTINGS["llm"].get("model")),
             "default_engine": SETTINGS["models"].get("sfx_engine", "")}
 
 
@@ -816,9 +925,23 @@ def sfx_prompt(text: str = Form(...), style: str = Form("")):
     return {"prompt": prompt, "how": how}
 
 
+def sfx_engines_all() -> dict:
+    """Local sound engines plus the sound-effect API connections ("api:<id>"), in one shape for the UI."""
+    out = sfx_engine.status()
+    for c in SETTINGS["apis"]:
+        if c["kind"] == "sfx":
+            out[f"api:{c['id']}"] = {"name": apis.label(c), "by": apis.PROVIDERS[c["provider"]]["name"],
+                                     "installed": True, "status": "ready", "api": True, "gated": False,
+                                     "max_seconds": apis.PROVIDERS[c["provider"]]["kinds"]["sfx"]["max_seconds"],
+                                     "speed": "בענן: כמה שניות לצליל, בתשלום לפי השימוש",
+                                     "note": f"שירות בענן ({c['model']})", "size": "—", "license": "לפי תנאי השירות"}
+    return out
+
+
 def sfx_generate_files(prompt: str, label: str, engine: str, seconds: float, variants: int, quality: str,
                        seed: int | None = None, negative: str = "") -> list[Path]:
-    e = sfx_engine.ENGINES[engine]
+    conn = api_conn(engine, "sfx") if engine.startswith("api:") else None
+    e = sfx_engines_all()[engine]
     seconds = max(0.5, min(float(seconds), e["max_seconds"]))
     folder = sfx_root() / safe_name(label, "צליל", 50)
     folder.mkdir(parents=True, exist_ok=True)
@@ -831,7 +954,12 @@ def sfx_generate_files(prompt: str, label: str, engine: str, seconds: float, var
         n += 1
     seed = int(seed) if seed is not None else int(time.time()) % 100000
     try:
-        sfx_engine.generate(engine, prompt, seconds, outs, seed, quality, negative)
+        if conn:
+            for o in outs:  # each call gives a different take
+                samples, sr = apis.sound(conn, prompt, seconds)
+                sf.write(o, samples, sr, subtype="PCM_16")
+        else:
+            sfx_engine.generate(engine, prompt, seconds, outs, seed, quality, negative)
     except RuntimeError as ex:
         raise HTTPException(503, str(ex)) from None
     for i, o in enumerate(outs):
@@ -848,14 +976,15 @@ def sfx_generate(prompt: str = Form(...), label: str = Form(""), engine: str = F
                  negative: str = Form("")):
     if not prompt.strip():
         raise HTTPException(400, "אין תיאור לצליל")
-    engine = engine if engine in sfx_engine.ENGINES else sfx_default_engine()
-    if not sfx_engine.installed(engine):
-        raise HTTPException(400, f"{sfx_engine.ENGINES[engine]['name']} לא מותקן")
+    every = sfx_engines_all()
+    engine = engine if engine in every else sfx_default_engine()
+    if not every[engine]["installed"]:
+        raise HTTPException(400, f"{every[engine]['name']} לא מותקן")
     variants = max(1, min(int(variants), 6))
     label = label.strip() or prompt.strip()[:40]
 
     def work(job):
-        job.update(total=variants, current=f"מייצר {variants} גרסאות ב־{sfx_engine.ENGINES[engine]['name']}")
+        job.update(total=variants, current=f"מייצר {variants} גרסאות ב־{every[engine]['name']}")
         t0 = time.time()
         files = sfx_generate_files(prompt.strip(), label, engine, seconds, variants, quality, seed, negative)
         job.update(done=variants, files=[sfx_meta(f) for f in files], synth_seconds=round(time.time() - t0, 1))
@@ -1048,15 +1177,33 @@ def lay_ambience(audio: np.ndarray, sr: int, bg: list[tuple[float, str]]) -> np.
 
 # engines (install / start / remove)
 
+def _hf_access(eid: str, token: str) -> tuple[str, str]:
+    """Check a pasted (or the saved) Hugging Face token against the model; keep it only if it works."""
+    token = token.strip() or SETTINGS["models"].get("hf_token", "")
+    try:
+        user = sfx_engine.check_access(eid, token)
+    except sfx_engine.AccessError as ex:
+        raise HTTPException(400, str(ex)) from None
+    if token and token != SETTINGS["models"].get("hf_token"):
+        SETTINGS["models"]["hf_token"] = token
+        cfg.save(SETTINGS)
+    return token, user
+
+
+@app.post("/api/engines/sfx/{eid}/check")
+def sfx_check(eid: str, token: str = Form("")):
+    if eid not in sfx_engine.ENGINES:
+        raise HTTPException(404, "מנוע לא מוכר")
+    return {"user": _hf_access(eid, token)[1]}
+
+
 @app.post("/api/engines/sfx/{eid}/install")
-def sfx_install(eid: str, accept_license: bool = Form(False)):
+def sfx_install(eid: str, accept_license: bool = Form(False), token: str = Form("")):
     if eid not in sfx_engine.ENGINES:
         raise HTTPException(404, "מנוע לא מוכר")
     if not accept_license:
         raise HTTPException(400, "צריך לאשר את תנאי הרישיון של המודל")
-    token = SETTINGS["models"].get("hf_token", "")
-    if sfx_engine.ENGINES[eid]["gated"] and not token:
-        raise HTTPException(400, "המודל הזה דורש אסימון גישה (token) של Hugging Face. אפשר להדביק אותו בהגדרות ← מחשב ומודלים")
+    token, _user = _hf_access(eid, token)
     if any(j["state"] == "running" and j.get("kind") == f"sfx-install-{eid}" for j in JOBS.values()):
         raise HTTPException(409, "ההתקנה כבר רצה")
     return {"job": run_job({"kind": f"sfx-install-{eid}", "current": "מתחיל…"},
@@ -1100,7 +1247,70 @@ def get_settings():
 @app.get("/api/engines")
 def engines_status():
     return {"blue": {"installed": models_setup.ready()}, "fish": fish_engine.status(), "qwen": qwen_engine.status(),
-            "sfx": sfx_engine.status()}
+            "sfx": sfx_engine.status(), "apis": [apis.public(c) for c in SETTINGS["apis"]]}
+
+
+# --- cloud services with the user's own API keys ---
+
+@app.get("/api/apis")
+def apis_list():
+    return {**apis.catalogue(), "connections": [apis.public(c) for c in SETTINGS["apis"]],
+            "asr_api": SETTINGS["models"].get("asr_api", "")}
+
+
+def _api_from_form(data: str) -> dict:
+    try:
+        raw = json.loads(data)
+    except json.JSONDecodeError:
+        raise HTTPException(400, "נתונים לא תקינים") from None
+    old = next((c for c in SETTINGS["apis"] if c["id"] == raw.get("id")), None)
+    if old and (not raw.get("key") or str(raw.get("key")).startswith("••••")):
+        raw["key"] = old["key"]  # the browser only sees the masked key
+    try:
+        return apis.validate(raw)
+    except apis.ApiError as ex:
+        raise HTTPException(400, str(ex)) from None
+
+
+@app.post("/api/apis/test")
+def apis_test(data: str = Form(...)):
+    conn = _api_from_form(data)
+    try:
+        return {"message": apis.test(conn)}
+    except apis.ApiError as ex:
+        raise HTTPException(400, str(ex)) from None
+
+
+@app.post("/api/apis")
+def apis_save(data: str = Form(...)):
+    conn = _api_from_form(data)
+    rest = [c for c in SETTINGS["apis"] if c["id"] != conn["id"]]
+    SETTINGS["apis"] = [*rest, conn]
+    cfg.save(SETTINGS)
+    return {"connection": apis.public(conn)}
+
+
+@app.delete("/api/apis/{cid}")
+def apis_delete(cid: str):
+    SETTINGS["apis"] = [c for c in SETTINGS["apis"] if c["id"] != cid]
+    if SETTINGS["models"].get("asr_api") == cid:
+        SETTINGS["models"]["asr_api"] = ""
+    if SETTINGS["models"].get("sfx_engine") == f"api:{cid}":
+        SETTINGS["models"]["sfx_engine"] = ""
+    eng = char_engines()
+    if any(v == f"api:{cid}" for v in eng.values()):  # those characters go back to BlueV3
+        CHAR_ENGINES.write_text(json.dumps({k: v for k, v in eng.items() if v != f"api:{cid}"}))
+    cfg.save(SETTINGS)
+    return {"ok": True}
+
+
+@app.post("/api/apis/asr")
+def apis_choose_asr(cid: str = Form("")):
+    if cid and not api_conn(cid, "asr"):
+        raise HTTPException(400, "חיבור התמלול הזה לא קיים")
+    SETTINGS["models"]["asr_api"] = cid
+    cfg.save(SETTINGS)
+    return {"ok": True}
 
 
 @app.post("/api/engines/qwen/install")

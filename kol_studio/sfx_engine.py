@@ -62,6 +62,38 @@ def installed(eid: str) -> bool:
             and (model_dir(eid) / ".complete").exists())
 
 
+class AccessError(RuntimeError):
+    """Hugging Face refused the model: no token, a bad token, or terms not accepted."""
+
+
+def check_access(eid: str, token: str = "") -> str:
+    """A few seconds, before anything is downloaded. Returns the Hugging Face user name ("" when
+    the model is not gated); raises AccessError with a message that says what to do."""
+    from huggingface_hub import HfApi
+
+    e = ENGINES[eid]
+    if not e["gated"]:
+        return ""
+    page = f"https://huggingface.co/{e['repo']}"
+    if not token:
+        raise AccessError("המודל הזה דורש אסימון גישה (token) של Hugging Face. "
+                          "יוצרים אותו בחינם ב־huggingface.co/settings/tokens ומדביקים בחלון ההתקנה")
+    api = HfApi(token=token)
+    try:
+        user = api.whoami()["name"]
+    except Exception as ex:
+        if "401" in str(ex) or "invalid" in str(ex).lower():
+            raise AccessError("האסימון לא תקין: Hugging Face לא מכיר אותו. כדאי להעתיק אותו שוב "
+                              "(מתחיל ב־hf_) מ־huggingface.co/settings/tokens") from ex
+        raise AccessError(f"אין חיבור ל־Hugging Face: {ex}") from ex
+    try:
+        api.auth_check(e["repo"])
+    except Exception as ex:
+        raise AccessError(f"החשבון {user} עוד לא אישר את תנאי המודל. צריך להיכנס ל־{page} "
+                          "כשאתה מחובר, למלא את הטופס הקצר וללחוץ Agree, ואז ללחוץ שוב על התקן") from ex
+    return user
+
+
 def install(job: dict, eid: str, token: str = ""):
     """Code, Python environment, model. Each step skips what is already there, so an interrupted
     install can simply be started again."""
@@ -69,7 +101,8 @@ def install(job: dict, eid: str, token: str = ""):
 
     e, d = ENGINES[eid], dir_of(eid)
     d.mkdir(parents=True, exist_ok=True)
-    job.update(total=100, done=0)
+    job.update(total=100, done=0, current="בודק גישה למודל ב־Hugging Face")
+    check_access(eid, token)  # fail in seconds, not after 2GB of libraries
 
     def progress(base: float, span: float, frac: float, text: str):
         job.update(done=round(base + span * frac, 1), current=text)

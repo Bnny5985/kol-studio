@@ -15,16 +15,19 @@ from . import fish_engine, models_setup, paths, qwen_engine, sfx_engine
 
 FILE = paths.SETTINGS_FILE  # stays on this computer; holds the API key in plain text
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 UPDATE_REPO = "Bnny5985/kol-studio"  # GitHub repository whose releases the app checks for updates
 
 DEFAULTS = {
     "app": {"update_repo": UPDATE_REPO, "check_updates_on_start": True, "threads": 0, "output_dir": "",
             "part_chars": 1200, "reader_prefetch": 2},
-    "models": {"tts_precision": "int8", "asr": "ivrit-turbo", "asr_device": "auto", "sfx_engine": "", "hf_token": ""},
+    "models": {"tts_precision": "int8", "asr": "ivrit-turbo", "asr_device": "auto", "sfx_engine": "", "hf_token": "",
+               "asr_api": ""},  # "" = the local Whisper model, else the id of a transcription API connection
     "llm": {"provider": "lmstudio", "base_url": "http://127.0.0.1:1234/v1", "api_key": "", "model": ""},
     "theme": {"design": 2, "mode": "dark", "accent": "#ffb547", "accent2": "#ff7a2f", "tp_bg": "#070b1f", "tp_ink": "#8e9ac8",
               "tp_now": "#ffc35c", "font": "rubik", "radius": 20, "text_size": 19},
+    # cloud services with the user's own keys (see api_providers.py); a list, not a section
+    "apis": [],
     # measured while the app runs, so estimates fit this voice model on this computer
     "stats": {"chars_per_sec": 12.0, "sentence_sec": 4.0, "samples": 0},
 }
@@ -46,7 +49,9 @@ def load() -> dict:
     if data.get("theme", {}).get("design") != DEFAULTS["theme"]["design"]:
         data.pop("theme", None)  # a new look: colours saved for the previous design are dropped once
     for section, values in data.items():
-        if section in out and isinstance(values, dict):
+        if section == "apis" and isinstance(values, list):
+            out["apis"] = [c for c in values if isinstance(c, dict) and c.get("id") and c.get("key")]
+        elif section in out and isinstance(values, dict):
             out[section].update({k: v for k, v in values.items() if k in out[section]})  # drop retired keys
     return out
 
@@ -65,6 +70,8 @@ def public(data: dict) -> dict:
     d = json.loads(json.dumps(data))
     d["llm"]["api_key"] = mask(d["llm"]["api_key"])
     d["models"]["hf_token"] = mask(d["models"].get("hf_token", ""))
+    for c in d.get("apis", []):
+        c["key"] = mask(c.get("key", ""))
     return d
 
 

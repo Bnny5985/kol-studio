@@ -8,6 +8,16 @@ from pathlib import Path
 
 APP_NAME = "KolStudio"
 
+# The packaged app has no system certificate store for Python's ssl module, so HTTPS downloads made with
+# urllib (uv, engine code, update checks) failed with CERTIFICATE_VERIFY_FAILED. Use certifi's bundle.
+if not os.environ.get("SSL_CERT_FILE"):
+    try:
+        import certifi
+
+        os.environ["SSL_CERT_FILE"] = certifi.where()
+    except ImportError:
+        pass
+
 
 def _data_dir() -> Path:
     if os.environ.get("KOL_DATA_DIR"):

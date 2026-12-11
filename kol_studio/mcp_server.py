@@ -42,6 +42,9 @@ Tips:
   English tags inside the text like [laughing] [whisper] [sad] [shouting] [sigh]; ~5x slower than real time; the first
   call loads the model for ~1.5 min). Fish is licensed for research and non-commercial use only — tell the user if the
   project might be commercial. kol_status shows whether Fish is installed.
+- The user may connect cloud voice services with their own API keys (kol_status "api_connections"). A reading voice
+  is used with engine="api:<id>". These cost the user money per use, so use them only when the user asks or the
+  character is set to one.
 - Sound effects (not speech): sound_effect makes WAV files from a description (rain, footsteps, a coin pickup…);
   sfx_library lists ready names; export_sounds copies them into a game folder as OGG/WAV. In a story script,
   [אפקט: name] plays a sound at that point and [רקע: name] loops it quietly under the rest of the scene."""
@@ -198,6 +201,9 @@ def kol_status() -> dict:
             "qwen_engine": {"installed": get("api/engines")["qwen"]["installed"], "license": "Apache-2.0"},
             "sfx_engines": {k: {"installed": e["installed"], "status": e["status"], "license": e["license"]}
                             for k, e in get("api/engines")["sfx"].items()},
+            "api_connections": [{"engine": f"api:{c['id']}", "name": c["name"], "kind": c["kind"],
+                                 "provider": c["provider"], "model": c["model"]}
+                                for c in get("api/engines").get("apis", [])],
             "models": {p["id"]: p["installed"] for p in st["packs"]}, "output_dir": s["output_dir"],
             "characters": len(get("api/characters"))}
 
@@ -223,9 +229,10 @@ def speak(text: str, character: str = "noa", speed: float = 1.0, auto_nikud: boo
     """Read Hebrew text aloud in a character's voice and save a WAV file. Returns the file path and duration.
     auto_nikud=false when the text already has the exact nikud you want (speech follows the nikud).
     speed: 0.6–1.6 (BlueV3 only). engine: "auto" (the character's own model), "blue" (fast), "qwen" (clearest) or "fish" (emotions; put English tags like [laughing] or
-    [whisper] inside the text; slow; non-commercial license). הקראת טקסט בקול של דמות."""
-    if engine not in ("auto", "blue", "fish", "qwen"):
-        raise ToolError('engine must be "auto", "blue", "fish" or "qwen"')
+    [whisper] inside the text; slow; non-commercial license), or "api:<id>" for a cloud voice the user connected
+    (kol_status lists them; it costs the user money per use). הקראת טקסט בקול של דמות."""
+    if engine not in ("auto", "blue", "fish", "qwen") and not engine.startswith("api:"):
+        raise ToolError('engine must be "auto", "blue", "fish", "qwen" or "api:<id>" (see kol_status api_connections)')
     body, headers = _call("POST", "api/speak", {"text": text, "character": _voice(character), "speed": speed,
                                                 "auto_nikud": str(auto_nikud).lower(), "engine": engine}, timeout=1800)
     name = (re.sub(r"[^\w֐-׿\- ]", "", file_name).strip() or _stamp(text)) + ".wav"
