@@ -222,6 +222,79 @@ def test_nikud_keeps_part_titles(server, monkeypatch):
     assert docs.split_parts(out)[0]["title"].startswith("פתיחה")
 
 
+
+# ---------- films: transcription in any language and Hebrew subtitles ----------
+
+def test_numbered_answers_are_matched_back_to_their_lines():
+    from kol_studio import subtitles
+
+    got = subtitles.parse_numbered("1| שלום\n**2.** מה נשמע?\n- 3) \u200fטוב\nהערה בלי מספר\n4|")
+    assert got == {1: "שלום", 2: "מה נשמע?", 3: "טוב"}
+
+
+def test_translation_keeps_order_context_and_retries_a_skipped_line():
+    from kol_studio import subtitles
+
+    rows = [{"start": i, "end": i + 1, "text": f"line {i}"} for i in range(1, 31)]
+    prompts = []
+
+    def chat(prompt, max_tokens):
+        prompts.append(prompt)
+        nums = [int(n) for n in __import__("re").findall(r"^(\d+)\| line", prompt, flags=__import__("re").M)]
+        return "\n".join(f"{n}| שורה {n}" for n in nums if n != 7 or len(nums) == 1)  # line 7 skipped once
+
+    left = subtitles.translate(rows, "en", chat)
+    assert left == 0 and [r["he"] for r in rows[:8]] == [f"שורה {n}" for n in range(1, 9)]
+    assert len(prompts) == 3  # two batches of 25 lines, and line 7 alone
+    assert "English" in prompts[0] and "line 23  =>  שורה 23" in prompts[2]  # earlier lines go along as context
+    srt = subtitles.to_srt(rows[:1], "both")
+    assert srt == "1\n00:00:01,000 --> 00:00:02,000\nline 1\nשורה 1\u200f\n"
+
+
+def test_film_job_transcribes_detects_language_and_translates(server, tmp_path, monkeypatch):
+    import time as _time
+
+    from fastapi.testclient import TestClient
+
+    seg = lambda s, e, t: SimpleNamespace(start=s, end=e, text=t)  # noqa: E731
+
+    class FakeWhisper:
+        model = SimpleNamespace(device="cpu")
+
+        def detect_language(self, audio, **kw):
+            return "fr", 0.9, []
+
+        def transcribe(self, audio, **kw):
+            assert kw["language"] == "fr"
+            return iter([seg(0.5, 2.0, " Bonjour."), seg(2.5, 4.0, " Ça va ?")]), SimpleNamespace(duration=5.0)
+
+    monkeypatch.setitem(server.SETTINGS["app"], "output_dir", str(tmp_path))
+    monkeypatch.setitem(server.SETTINGS["models"], "asr_api", "")
+    monkeypatch.setitem(server.SETTINGS["llm"], "model", "fake")
+    monkeypatch.setattr(server.models_setup, "installed", lambda pid: True)
+    monkeypatch.setattr(server, "asr_multi", lambda force_cpu=False: FakeWhisper())
+    monkeypatch.setattr(server, "decode_audio", lambda path, sampling_rate: np.zeros(16000 * 5, np.float32))
+    monkeypatch.setattr(server.cfg, "chat", lambda *a, **kw: "1| שלום.\n2| מה שלומך?")
+    client = TestClient(server.app)
+    job = client.post("/api/transcribe/film", data={"language": "auto", "translate": "true"},
+                      files={"media": ("film.mp4", b"x")}).json()["job"]
+    for _ in range(100):
+        s = client.get(f"/api/jobs/{job}").json()
+        if s["state"] != "running":
+            break
+        _time.sleep(0.05)
+    assert s["state"] == "done", s
+    r = s["result"]
+    assert r["language"] == "fr" and [x["he"] for x in r["segments"]] == ["שלום.", "מה שלומך?"]
+    assert "Bonjour.\nשלום.\u200f" in r["srt_both"] and len(r["files"]) == 3
+    assert (tmp_path / "תמלולים" / "film - כתוביות עברית.srt").read_text(encoding="utf-8").count("-->") == 2
+
+
+def test_translation_without_a_language_model_says_where_to_choose_one(server, monkeypatch):
+    monkeypatch.setitem(server.SETTINGS["llm"], "model", "")
+    rows = [{"start": 0, "end": 1, "text": "Hello"}]
+    assert server.translate_rows(rows, "en", {}) == server.NO_LLM and "he" not in rows[0]
+
 def test_latin_fallback_spells_acronyms_and_transliterates():
     from kol_studio import latin
 

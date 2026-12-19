@@ -224,22 +224,23 @@ class Segment:
 
 
 def transcribe(conn: dict, audio_path: str | Path, language: str = "he") -> tuple[list[Segment], float]:
-    """Audio file -> (segments with times, duration in seconds)."""
+    """Audio file -> (segments with times, duration in seconds). language "" lets the service detect it."""
     b, p, path = conn["base_url"], conn["provider"], Path(audio_path)
     data = path.read_bytes()
     if p == "fish":
         r = _post(conn, f"{b}/v1/asr", headers=_headers(conn, {"model": conn["model"]}),
                   files={"audio": (path.name, data)},
-                  data={"language": language, "ignore_timestamps": "false"})
+                  data={**({"language": language} if language else {}), "ignore_timestamps": "false"})
         j = r.json()
         segs = [Segment(float(s["start"]), float(s["end"]), s["text"]) for s in j.get("segments") or []]
         dur = float(j.get("duration") or 0)
         return segs or [Segment(0.0, dur, j.get("text", ""))], dur
     if p == "elevenlabs":
         r = _post(conn, f"{b}/v1/speech-to-text", headers=_headers(conn), files={"file": (path.name, data)},
-                  data={"model_id": conn["model"], "language_code": "heb" if language == "he" else language})
+                  data={"model_id": conn["model"],
+                        **({"language_code": "heb" if language == "he" else language} if language else {})})
         return _words_to_segments(r.json().get("words") or [], r.json().get("text", ""))
-    form = {"model": conn["model"], "language": language, "response_format": "verbose_json"}
+    form = {"model": conn["model"], **({"language": language} if language else {}), "response_format": "verbose_json"}
     try:
         j = _post(conn, f"{b}/audio/transcriptions", headers=_headers(conn), files={"file": (path.name, data)},
                   data=form).json()

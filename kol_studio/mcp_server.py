@@ -27,7 +27,7 @@ from .settings import VERSION
 INSTRUCTIONS = """Kol Studio is a Hebrew voice studio that runs on the user's own computer.
 Use it to add nikud (Hebrew vowel marks) to text, read Hebrew text aloud in many voices ("characters"),
 turn documents into folders of MP3 files, produce multi-character stories with stage directions and subtitles,
-transcribe Hebrew audio/video, and create new voices (clone from a recording with consent, or mix two voices).
+transcribe audio/video (whole films too, in any language, with Hebrew subtitles), and create new voices (clone from a recording with consent, or mix two voices).
 
 Tips:
 - Call list_characters first to see the voices; pass a character by id or by its Hebrew name.
@@ -306,15 +306,30 @@ def render_story(script: str, cast: dict[str, str] | None = None, title: str = "
 
 @mcp.tool()
 def job_status(job_id: str) -> dict:
-    """Progress or result of a long job started by export_audio_folder or render_story. מצב משימה."""
+    """Progress or result of a long job started by export_audio_folder, render_story or transcribe. מצב משימה."""
     return _wait(job_id, limit=60)
 
 
 @mcp.tool()
-def transcribe(file_path: str) -> dict:
-    """Transcribe Hebrew speech from an audio or video file (ivrit.ai Whisper). Saves SRT subtitles next to the
-    other outputs and returns the text and the subtitle path. תמלול הקלטה או סרטון."""
+def transcribe(file_path: str, language: str = "he", translate_to_hebrew: bool = False) -> dict:
+    """Transcribe speech from an audio or video file, e.g. a whole film. Saves SRT subtitles next to the other
+    outputs and returns the text and the subtitle paths. תמלול הקלטה או סרט, ותרגום לעברית.
+    language: "he" (default, ivrit.ai), "auto" (detect), or a Whisper code such as "en", "fr", "ar".
+    translate_to_hebrew: also make Hebrew and bilingual subtitles with the language model chosen in the app's
+    Settings. Films run in the background: if a job_id comes back, poll job_status until it is done."""
     src = _file(file_path)
+    if language != "he" or translate_to_hebrew:
+        job = post("api/transcribe/film", {"language": language, "translate": str(translate_to_hebrew).lower()},
+                   files={"media": src}, timeout=3600)["job"]
+        j = _wait(job, limit=240)
+        if j["state"] != "done":
+            return {"job_id": job, "state": j["state"], "error": j.get("error", ""), "note": j.get("note", ""),
+                    "progress": f"{j.get('current', '')} {j.get('done', 0)}/{j.get('total', 1)}"}
+        r = j["result"]
+        return {"language": r["language"], "lines": len(r["segments"]), "srt_files": r["files"],
+                "text": "\n".join(x["text"] for x in r["segments"]),
+                "hebrew": "\n".join(x.get("he", "") for x in r["segments"]) if r["srt_he"] else "",
+                "translate_note": r["translate_note"], "audio_seconds": round(r["audio_seconds"], 1)}
     j = post("api/transcribe", files={"media": src}, timeout=3600)
     srt = _out_dir("MCP") / f"{src.stem} - כתוביות.srt"
     srt.write_text(j["srt"], encoding="utf-8")

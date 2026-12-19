@@ -157,6 +157,21 @@
   progress { width: 220px; height: 8px; border-radius: 99px; overflow: hidden; appearance: none; border: 0; background: var(--field); }
   progress::-webkit-progress-bar { background: var(--field); }
   progress::-webkit-progress-value { background: var(--wave); border-radius: 99px; }
+  /* film transcription: player with subtitles, and the list of lines */
+  .film-stage { position: relative; background: #000; border-radius: 16px; overflow: hidden; margin-top: 6px; }
+  .film-stage video { display: block; width: 100%; max-height: 62vh; aspect-ratio: 16 / 9; background: #000; }
+  video::cue { font: 600 22px/1.35 var(--font); background: rgba(0, 0, 0, .72); color: #fff; }
+  .film-lines { margin-top: 14px; max-height: 46vh; overflow: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--field); }
+  .film-line { display: grid; grid-template-columns: 74px 1fr 1fr; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--line); align-items: start; }
+  .film-line.solo { grid-template-columns: 74px 1fr; }
+  .film-line:last-child { border-bottom: 0; }
+  .film-line.now { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+  .film-line .t { font: 13px/1.9 ui-monospace, Menlo, monospace; color: var(--muted); cursor: pointer; background: none; border: 0; padding: 0; text-align: start; }
+  .film-line .t:hover { color: var(--accent); }
+  .film-line .o { direction: auto; unicode-bidi: plaintext; text-align: start; color: var(--muted); }
+  .film-line .h { outline: none; border-radius: 6px; padding: 0 4px; font-size: 17px; }
+  .film-line .h:focus { box-shadow: 0 0 0 1px var(--rim); background: var(--panel-2); }
+  .film-line .h:empty::before { content: "—"; color: var(--muted); }
   pre { white-space: pre-wrap; background: var(--field); border: 1px solid var(--line); border-radius: 14px; padding: 14px;
         max-height: 340px; overflow: auto; font: 15px/1.8 var(--font); }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -770,12 +785,34 @@
 <!-- ================= תמלול ================= -->
 <section id="asr">
   <div class="card">
-    <h2>תמלול סרטון או הקלטה</h2>
-    <div class="row"><input type="file" id="asrFile" accept="audio/*,video/*"><button class="btn" id="doAsr">תמלל</button>
+    <h2>תמלול ותרגום של סרט או הקלטה</h2>
+    <div class="sub">סרט, סרטון או הקלטה בכל אורך ובכל שפה. התמלול מתורגם לעברית, ואפשר לצפות בסרט עם הכתוביות.</div>
+    <div class="row"><input type="file" id="asrFile" accept="audio/*,video/*,.mkv,.avi,.mov,.m4v,.webm,.mp4">
+      <label for="asrLang">שפת הסרט</label><select id="asrLang"><option value="auto">זיהוי אוטומטי</option></select>
+      <label><input type="checkbox" id="asrTr" checked> תרגום לעברית</label>
+      <button class="btn" id="doAsr">תמלל</button></div>
+    <div class="row"><progress id="asrProg" value="0" max="1" style="display:none"></progress>
       <span class="status" id="asrStatus"></span></div>
-    <pre id="asrText" style="margin-top:14px"></pre>
-    <div class="row"><a id="srtDl" download="ktuviot.srt" style="display:none">⬇ הורד כתוביות SRT</a>
-      <button class="btn sec" id="toSpeak" style="display:none">העבר להקראה</button></div>
+    <div class="status warn" id="asrHint"></div>
+  </div>
+  <div class="card" id="filmCard" style="display:none">
+    <h2 id="filmTitle"></h2>
+    <div class="film-stage"><video id="filmVideo" controls playsinline preload="metadata"></video></div>
+    <div class="row"><label>כתוביות</label>
+      <div class="chips" id="subMode"><button class="chip on" data-v="both">מקור + עברית</button><button class="chip" data-v="he">עברית</button>
+        <button class="chip" data-v="text">מקור</button><button class="chip" data-v="none">בלי</button></div>
+      <label><input type="checkbox" id="subFollow" checked> הרשימה עוקבת אחרי הסרט</label></div>
+    <div class="status warn" id="filmNote"></div>
+    <div class="film-lines" id="filmLines"></div>
+    <div class="hint" style="margin-top:6px">לחיצה על זמן קופצת לרגע הזה בסרט. אפשר לתקן כל שורה בעברית, והכתוביות מתעדכנות.</div>
+    <div class="row">
+      <a id="srtDl" download="ktuviot.srt">⬇ כתוביות מקור (SRT)</a>
+      <a id="srtHeDl" download="ktuviot-ivrit.srt">⬇ כתוביות עברית</a>
+      <a id="srtBothDl" download="ktuviot-du-leshoniot.srt">⬇ כתוביות דו־לשוניות</a>
+      <button class="btn sec small" id="asrTranslate">תרגם לעברית</button>
+      <button class="btn sec small" id="asrCopy">העתק טקסט</button>
+      <button class="btn sec small" id="asrOpen">פתח תיקייה</button>
+      <button class="btn sec small" id="toSpeak">העבר להקראה</button></div>
   </div>
 </section>
 
@@ -1320,7 +1357,8 @@ function modelRow(m) {
     const b = el("button", "btn small" + (m.active ? "" : " sec"), m.active ? "פעיל ✓" : "בחר"); b.disabled = m.active;
     b.onclick = async () => { b.disabled = true; try { await saveSettings({ models: { [m.setting]: m.value } }); loadSystem(); } catch (e) { setStatus("modelStatus", e.message, "err"); } };
     row.append(b);
-  } else if (m.category === "llm") row.append(el("span", "badge", "הורדה דרך LM Studio"));
+  } else if (m.pack && m.installed) row.append(el("span", "badge ok", "מותקן ✓"));
+  else if (m.category === "llm") row.append(el("span", "badge", "הורדה דרך LM Studio"));
   return row;
 }
 
@@ -2121,20 +2159,161 @@ $("doMix").onclick = async () => {
   } catch (e) { setStatus("mixStatus", e.message, "err"); } finally { $("doMix").disabled = false; }
 };
 
-/* ================= transcription ================= */
+/* ================= transcription (films, any language, Hebrew translation) ================= */
+let FILM = null;  // { segments: [{start, end, text, he}], language, language_name, name, folder }
+const FILM_RTL = new Set(["he", "ar", "yi", "fa"]);
+
+async function loadAsrLangs() {
+  try {
+    const j = await getJSON("/api/transcribe/languages"), sel = $("asrLang"), keep = sel.value;
+    sel.innerHTML = "";
+    Object.entries(j.languages).forEach(([code, name]) => { const o = el("option", "", name); o.value = code; sel.append(o); });
+    sel.value = keep || "auto";
+    const hints = [];
+    if (!j.multi_installed) hints.push("לסרטים בשפות זרות כדאי להוריד את \"Whisper turbo · כל השפות\" בהגדרות ← מחשב ומודלים.");
+    if (!j.llm) hints.push("לתרגום לעברית צריך לבחור מודל שפה בהגדרות ← מודל שפה (למשל DictaLM ב־LM Studio).");
+    $("asrHint").textContent = hints.join(" ");
+  } catch {}
+}
+document.querySelector('nav.tabs button[data-tab="asr"]').addEventListener("click", loadAsrLangs);
+$("asrLang").onchange = () => { $("asrTr").checked = $("asrLang").value !== "he"; };
+
+const clock = (s, sep = ",") => { const ms = Math.max(0, Math.round(s * 1000));
+  const p = (n, w = 2) => String(n).padStart(w, "0");
+  return `${p(Math.floor(ms / 3600000))}:${p(Math.floor(ms / 60000) % 60)}:${p(Math.floor(ms / 1000) % 60)}${sep}${p(ms % 1000, 3)}`; };
+// a Hebrew line under a foreign one ends with RLM, so players keep its final punctuation on the left
+const cueBody = (r, key) => key === "both" ? [r.text, r.he && r.he + "\u200f"].filter(Boolean).join("\n") : (r[key] || "");
+const srtOf = (rows, key) => rows.map((r, i) => `${i + 1}\n${clock(r.start)} --> ${clock(r.end)}\n${cueBody(r, key)}\n`).join("\n");
+const vttOf = (rows, key) => "WEBVTT\n\n" + rows.map((r, i) => {
+  const body = cueBody(r, key).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  return `${i + 1}\n${clock(r.start, ".")} --> ${clock(r.end, ".")}\n${body}\n`; }).join("\n");
+
+function blobLink(a, text, type = "text/plain") {
+  if (a._url) URL.revokeObjectURL(a._url);
+  a.href = a._url = URL.createObjectURL(new Blob([text], { type: type + ";charset=utf-8" }));
+}
+
+/** Subtitle tracks on the player (they show in full screen too) and the download links. */
+function filmTracks() {
+  const v = $("filmVideo"), rows = FILM.segments, hasHe = rows.some(r => r.he);
+  v.querySelectorAll("track").forEach(t => { URL.revokeObjectURL(t.src); t.remove(); });
+  for (const key of ["both", "he", "text"]) {
+    if (key !== "text" && !hasHe) continue;
+    const t = el("track"); t.kind = "subtitles"; t.label = key; t.dataset.key = key;
+    t.srclang = key === "text" ? (FILM.language || "und") : "he";
+    t.src = URL.createObjectURL(new Blob([vttOf(rows, key)], { type: "text/vtt" }));
+    v.append(t);
+  }
+  setTimeout(applySubMode, 0);
+  const stem = (FILM.name || "סרט").replace(/\.[^.]+$/, "");
+  blobLink($("srtDl"), srtOf(rows, "text")); $("srtDl").download = `${stem} - כתוביות מקור.srt`;
+  blobLink($("srtHeDl"), srtOf(rows, "he")); $("srtHeDl").download = `${stem} - כתוביות עברית.srt`;
+  blobLink($("srtBothDl"), srtOf(rows, "both")); $("srtBothDl").download = `${stem} - כתוביות דו־לשוניות.srt`;
+  $("srtHeDl").style.display = $("srtBothDl").style.display = hasHe ? "" : "none";
+  document.querySelectorAll("#subMode .chip").forEach(c => c.style.display = (c.dataset.v === "both" || c.dataset.v === "he") && !hasHe ? "none" : "");
+}
+function applySubMode() {
+  const hasHe = FILM?.segments.some(r => r.he);
+  let mode = document.querySelector("#subMode .chip.on")?.dataset.v || "both";
+  if (!hasHe && (mode === "both" || mode === "he")) mode = "text";
+  [...$("filmVideo").querySelectorAll("track")].forEach(t => { t.track.mode = t.dataset.key === mode ? "showing" : "disabled"; });
+}
+document.querySelectorAll("#subMode .chip").forEach(c => c.onclick = () => {
+  document.querySelectorAll("#subMode .chip").forEach(x => x.classList.toggle("on", x === c)); applySubMode(); });
+
+function filmLines() {
+  const box = $("filmLines"), rows = FILM.segments, hasHe = rows.some(r => r.he) || FILM.language !== "he";
+  const dir = FILM_RTL.has(FILM.language) ? "rtl" : "ltr";
+  box.innerHTML = "";
+  rows.forEach((r, i) => {
+    const line = el("div", "film-line" + (hasHe ? "" : " solo")); line.dataset.i = i;
+    const t = el("button", "t", clock(r.start).slice(0, 8)); t.title = "קפוץ לכאן";
+    t.onclick = () => { const v = $("filmVideo"); v.currentTime = r.start + 0.01; v.play().catch(() => {}); };
+    const o = el("div", "o", r.text); o.dir = dir;
+    line.append(t, o);
+    if (hasHe) {
+      const h = el("div", "h", r.he || ""); h.contentEditable = "plaintext-only"; h.dir = "rtl";
+      h.onblur = () => { const v = h.textContent.trim(); if (v !== (r.he || "")) { r.he = v; filmTracks(); } };
+      line.append(h);
+    }
+    box.append(line);
+  });
+}
+
+let FILM_NOW = -1;
+$("filmVideo").ontimeupdate = () => {
+  if (!FILM) return;
+  const tm = $("filmVideo").currentTime, rows = FILM.segments;
+  let lo = 0, hi = rows.length - 1, at = -1;
+  while (lo <= hi) { const mid = (lo + hi) >> 1; if (rows[mid].start <= tm) { at = mid; lo = mid + 1; } else hi = mid - 1; }
+  if (at === FILM_NOW) return;
+  $("filmLines").querySelector(".film-line.now")?.classList.remove("now");
+  FILM_NOW = at;
+  const line = $("filmLines").querySelector(`.film-line[data-i="${at}"]`);
+  if (!line) return;
+  line.classList.add("now");
+  if ($("subFollow").checked && !$("filmVideo").paused && !line.contains(document.activeElement)) {
+    const box = $("filmLines"); box.scrollTop = line.offsetTop - box.offsetTop - box.clientHeight / 3;
+  }
+};
+$("filmVideo").onerror = () => { if ($("filmVideo").src) $("filmNote").textContent =
+  "הנגן כאן לא מציג קבצים מהסוג הזה (למשל MKV או AVI). הכתוביות מוכנות: שמרו את קובץ ה־SRT ליד הסרט ופתחו ב־VLC או IINA."; };
+
+function showFilm(result, folder, file) {
+  FILM = { ...result, folder }; FILM_NOW = -1;
+  $("filmCard").style.display = "";
+  $("filmTitle").textContent = `${result.name} · ${result.language_name}`;
+  $("filmNote").textContent = result.translate_note || "";
+  const v = $("filmVideo");
+  if (file) { if (v._url) URL.revokeObjectURL(v._url); v.src = v._url = URL.createObjectURL(file); }
+  filmTracks(); filmLines();
+  $("asrTranslate").style.display = result.language === "he" ? "none" : "";
+  $("asrTranslate").textContent = result.segments.some(r => r.he) ? "תרגם שוב" : "תרגם לעברית";
+}
+
+function trackFilmJob(job) {
+  const pr = $("asrProg"); pr.style.display = "";
+  return pollJob(job, s => {
+    pr.max = s.total || 1; pr.value = s.done || 0;
+    const pct = s.total > 1 ? ` ${Math.min(100, Math.round(100 * s.done / s.total))}%` : "";
+    setStatus("asrStatus", (s.current || "עובד…") + pct);
+    if (s.warning) $("asrHint").textContent = s.warning;
+  }, 1000).finally(() => { pr.style.display = "none"; });
+}
+
 $("doAsr").onclick = async () => {
   const f = $("asrFile").files[0]; if (!f) return setStatus("asrStatus", "בחר קובץ", "err");
-  $("doAsr").disabled = true; setStatus("asrStatus", "מתמלל… (בפעם הראשונה טוען את המודל)");
+  $("doAsr").disabled = true; setStatus("asrStatus", "מעלה את הקובץ…");
   try {
-    const j = await (await api("/api/transcribe", {}, { media: [f, f.name] })).json();
-    $("asrText").textContent = j.text;
-    if ($("srtDl")._url) URL.revokeObjectURL($("srtDl")._url);
-    $("srtDl").href = $("srtDl")._url = URL.createObjectURL(new Blob([j.srt], { type: "text/plain" }));
-    $("srtDl").style.display = ""; $("toSpeak").style.display = "";
-    setStatus("asrStatus", `${Math.round(j.audio_seconds)} שניות תומללו ב־${Math.round(j.took_seconds)} שניות`, "ok");
+    const { job } = await (await api("/api/transcribe/film",
+      { language: $("asrLang").value, translate: $("asrTr").checked }, { media: [f, f.name] })).json();
+    const s = await trackFilmJob(job), r = s.result;
+    showFilm(r, s.folder, f);
+    const span = (sec) => sec < 90 ? `${Math.max(1, Math.round(sec))} שניות` : `${Math.round(sec / 60)} דקות`;
+    setStatus("asrStatus", `${r.segments.length} שורות · ${span(r.audio_seconds)} תומללו ב־${span(r.took_seconds)}`,
+              r.translate_note ? "warn" : "ok");
   } catch (e) { setStatus("asrStatus", e.message, "err"); } finally { $("doAsr").disabled = false; }
 };
-$("toSpeak").onclick = () => { $("plain").value = $("asrText").textContent; estimateDoc(); showTab("speak"); };
+$("asrTranslate").onclick = async () => {
+  if (!FILM) return;
+  $("asrTranslate").disabled = true;
+  try {
+    const { job } = await (await api("/api/transcribe/translate",
+      { segments: JSON.stringify(FILM.segments), language: FILM.language, name: FILM.name })).json();
+    const s = await trackFilmJob(job);
+    showFilm({ ...FILM, ...s.result }, s.folder, null);
+    setStatus("asrStatus", s.result.translate_note || "התרגום מוכן ✓", s.result.translate_note ? "warn" : "ok");
+  } catch (e) { setStatus("asrStatus", e.message, "err"); } finally { $("asrTranslate").disabled = false; }
+};
+const filmText = (key) => FILM.segments.map(r => r[key] || "").filter(Boolean).join("\n");
+$("asrCopy").onclick = async () => {
+  const hasHe = FILM.segments.some(r => r.he);
+  const text = hasHe ? FILM.segments.map(r => `[${clock(r.start).slice(0, 8)}] ${r.text}\n${r.he || ""}`).join("\n\n") : filmText("text");
+  try { await navigator.clipboard.writeText(text); toast("הטקסט הועתק ✓"); } catch { toast("לא הצלחתי להעתיק"); }
+};
+$("asrOpen").onclick = () => FILM?.folder && api("/api/reveal", { path: FILM.folder }).catch(e => toast(e.message));
+$("toSpeak").onclick = () => {
+  $("plain").value = FILM.segments.some(r => r.he) ? filmText("he") : filmText("text"); estimateDoc(); showTab("speak"); };
 
 /* ================= first run ================= */
 async function checkSetup() {
