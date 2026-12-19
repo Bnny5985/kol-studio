@@ -15,7 +15,7 @@ from . import fish_engine, models_setup, paths, qwen_engine, sfx_engine
 
 FILE = paths.SETTINGS_FILE  # stays on this computer; holds the API key in plain text
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 UPDATE_REPO = "Bnny5985/kol-studio"  # GitHub repository whose releases the app checks for updates
 
 DEFAULTS = {
@@ -143,6 +143,8 @@ def catalogue(hw: dict, current: dict) -> list[dict]:
          "מהיר. 2–6.5% שגיאות בבדיקה"),
         ("asr", "ivrit-large", "ivrit.ai Whisper large-v3", "3.1GB", 16, "asr-large", "asr", "ivrit-large",
          "הכי מדויק, איטי בערך פי 2"),
+        ("asr", "whisper-multi", "Whisper turbo · כל השפות", "1.6GB", 8, "asr-multi", None, None,
+         "לסרטים באנגלית, צרפתית ושפות אחרות. דיבור בעברית ממשיך לעבור ב־ivrit.ai"),
         ("llm", "dictalm3-24b", "DictaLM 3.0 · 24B", "~14GB", 32, None, None, None, "עברית במקור. מריצים ב־LM Studio"),
         ("llm", "dictalm2-7b", "DictaLM 2.0 · 7B", "~4.5GB", 12, None, None, None, "עברית במקור, קל יותר. ב־LM Studio"),
     ]

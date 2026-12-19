@@ -35,7 +35,7 @@ from renikud_onnx import G2P
 from scipy.signal import resample_poly
 
 from . import api_providers as apis
-from . import docs, fish_engine, latin, models_setup, paths, qwen_engine, sfx_engine, sfx_library, story
+from . import docs, fish_engine, latin, models_setup, paths, qwen_engine, sfx_engine, sfx_library, story, subtitles
 from . import settings as cfg
 
 BUNDLE = paths.MODELS / "bluev3"
@@ -114,6 +114,7 @@ def load_tts(precision: str) -> BlueTTS:
 tts = None
 nakdan = None
 _asr = None
+_asr_multi = None  # multilingual Whisper, for films in other languages
 _load_lock = threading.Lock()
 _tts_lock = threading.Lock()
 _asr_lock = threading.Lock()
@@ -132,25 +133,37 @@ def engines():
     return tts, nakdan
 
 
+def _whisper(path: Path, force_cpu: bool) -> WhisperModel:
+    if not force_cpu and SETTINGS["models"]["asr_device"] in ("auto", "gpu"):
+        gpu = "mps" if sys.platform == "darwin" else "cuda"  # Apple GPU, or an NVIDIA card elsewhere
+        with contextlib.suppress(Exception):
+            return WhisperModel(str(path), device=gpu, compute_type="float16")
+    return WhisperModel(str(path), device="cpu", compute_type="int8")
+
+
 def asr(force_cpu: bool = False) -> WhisperModel:
+    """The Hebrew model (ivrit.ai) chosen in Settings."""
     global _asr
     with _asr_lock:
         if _asr is None or force_cpu:
-            m = SETTINGS["models"]
-            path = str(models_setup.asr_dir(m["asr"]))
-            if not force_cpu and m["asr_device"] in ("auto", "gpu"):
-                gpu = "mps" if sys.platform == "darwin" else "cuda"  # Apple GPU, or an NVIDIA card elsewhere
-                with contextlib.suppress(Exception):
-                    _asr = WhisperModel(path, device=gpu, compute_type="float16")
-                    return _asr
-            _asr = WhisperModel(path, device="cpu", compute_type="int8")
+            _asr = _whisper(models_setup.asr_dir(SETTINGS["models"]["asr"]), force_cpu)
     return _asr
 
 
-def transcribe_any(audio, **kw):
+def asr_multi(force_cpu: bool = False) -> WhisperModel:
+    """The multilingual Whisper, for speech that is not Hebrew. Only when its pack is installed."""
+    global _asr_multi
+    with _asr_lock:
+        if _asr_multi is None or force_cpu:
+            _asr_multi = _whisper(paths.MODELS / models_setup.PACKS["asr-multi"].dest, force_cpu)
+    return _asr_multi
+
+
+def transcribe_any(audio, *, multi: bool = False, on_progress=None, **kw):
     """Transcribe on the GPU when possible. CTranslate2's MPS backend is experimental: on an error there,
     switch to the CPU for good and retry once. A bad file still fails, as a clear message.
-    With a transcription API chosen in Settings, the file goes to that service instead."""
+    With a transcription API chosen in Settings, the file goes to that service instead.
+    multi=True uses the multilingual model (speech that is not Hebrew); on_progress(seconds_done, duration)."""
     conn = api_conn(SETTINGS["models"].get("asr_api", ""), "asr")
     if conn:
         path, tmp = audio, None
@@ -159,27 +172,36 @@ def transcribe_any(audio, **kw):
             sf.write(tmp, audio, 16000, subtype="PCM_16")
             path = tmp
         try:
-            segs, dur = apis.transcribe(conn, path, kw.get("language") or "he")
+            segs, dur = apis.transcribe(conn, path, kw.get("language") or "")  # "" = the service detects it
         except apis.ApiError as ex:
             raise HTTPException(502, str(ex)) from None
         finally:
             if tmp:
                 tmp.unlink(missing_ok=True)
         return segs, types.SimpleNamespace(duration=dur or (segs[-1].end if segs else 0.0))
-    if not models_setup.installed(models_setup.ASR_PACK.get(SETTINGS["models"]["asr"], "asr")) \
+    if not multi and not models_setup.installed(models_setup.ASR_PACK.get(SETTINGS["models"]["asr"], "asr")) \
             and not models_setup.installed("asr"):
         raise HTTPException(409, "מודל התמלול לא מותקן — אפשר להוריד אותו בהגדרות")
-    model = asr()
+    load = asr_multi if multi else asr
+    model = load()
+
+    def run(m):
+        segs, info = m.transcribe(audio, **kw)
+        out = []
+        for s in segs:  # a generator: the work happens while it is read
+            out.append(s)
+            if on_progress:
+                on_progress(s.end, info.duration)
+        return out, info
+
     try:
-        segs, info = model.transcribe(audio, **kw)
-        return list(segs), info
+        return run(model)
     except Exception as first:
         if getattr(model.model, "device", "cpu") == "cpu":
             raise HTTPException(400, BAD_MEDIA) from None
         print(f"[asr] GPU failed ({first!r}); using CPU")
         try:
-            segs, info = asr(force_cpu=True).transcribe(audio, **kw)
-            return list(segs), info
+            return run(load(force_cpu=True))
         except Exception:
             raise HTTPException(400, BAD_MEDIA) from None
 
@@ -289,7 +311,8 @@ def transcript_match(transcript: str, heard: str) -> float:
 
 def save_upload(upload: UploadFile) -> Path:
     p = paths.TMP / f"up_{uuid.uuid4().hex}{Path(upload.filename or '').suffix.lower()}"
-    p.write_bytes(upload.file.read())
+    with p.open("wb") as f:
+        shutil.copyfileobj(upload.file, f, 4 * 1024 * 1024)  # a whole film can be several GB: never all in memory
     return p
 
 
@@ -1368,7 +1391,7 @@ def system():
 @app.post("/api/settings")
 def set_settings(data: str = Form(...)):
     """Merge the posted sections; reload only the engines whose settings changed."""
-    global tts, _asr
+    global tts, _asr, _asr_multi
     try:
         new = json.loads(data)
     except json.JSONDecodeError:
@@ -1397,7 +1420,7 @@ def set_settings(data: str = Form(...)):
         reloaded.append("הקראה")
     if m["asr"] != o["asr"] or m["asr_device"] != o["asr_device"]:
         with _asr_lock:
-            _asr = None  # loads on next use
+            _asr = _asr_multi = None  # load on next use
         reloaded.append("תמלול")
     cfg.save(SETTINGS)
     return {"ok": True, "reloaded": reloaded, "settings": cfg.public(SETTINGS), "output_dir": str(out_dir())}
@@ -1539,6 +1562,136 @@ def transcribe(media: UploadFile = File(...)):  # noqa: B008
     return {"text": " ".join(s["text"] for s in rows), "srt": srt, "segments": rows,
             "audio_seconds": info.duration, "took_seconds": time.time() - t0}
 
+
+
+# --- films: any language, with a Hebrew translation ---
+
+NO_LLM = "כדי לתרגם לעברית צריך לבחור מודל שפה: הגדרות ← מודל שפה (למשל DictaLM ב־LM Studio)"
+
+
+def detect_speech_language(audio: np.ndarray) -> str:
+    """Language of the speech, from up to the first 10 minutes. Music and silence are skipped (VAD)."""
+    model = asr_multi() if models_setup.installed("asr-multi") else asr()
+    with contextlib.suppress(Exception):
+        lang, _, _ = model.detect_language(audio[:16000 * 600], vad_filter=True, language_detection_segments=3)
+        return lang
+    return "he"
+
+
+def film_rows(raw: Path, language: str, job: dict) -> tuple[list[dict], str, float]:
+    """Transcribe a film. Hebrew goes to ivrit.ai; other languages to the multilingual model when installed."""
+    def progress(done, total):
+        job.update(done=int(done), total=max(1, int(total)))
+
+    if api_conn(SETTINGS["models"].get("asr_api", ""), "asr"):  # a cloud service: it detects the language itself
+        job["current"] = "שולח לשירות התמלול…"
+        segs, info = transcribe_any(str(raw), language="" if language == "auto" else language)
+        lang = language if language != "auto" else getattr(info, "language", "") or "auto"
+    else:
+        job["current"] = "קורא את הפסקול…"
+        try:
+            audio = decode_audio(str(raw), sampling_rate=16000)
+        except Exception:
+            raise HTTPException(400, BAD_MEDIA) from None
+        lang = language
+        if lang == "auto":
+            job["current"] = "מזהה את השפה…"
+            lang = detect_speech_language(audio)
+        multi = lang != "he" and models_setup.installed("asr-multi")
+        if lang != "he" and not multi:
+            job["warning"] = ("מודל התמלול לעברית מתמלל שפות אחרות פחות טוב. לתוצאה טובה יותר הורד את "
+                              "\"Whisper turbo · כל השפות\" בהגדרות ← מחשב ומודלים")
+        job["current"] = f"מתמלל ({subtitles.LANGS.get(lang, lang)})…"
+        segs, info = transcribe_any(audio, multi=multi, on_progress=progress, language=lang, beam_size=5,
+                                    vad_filter=True, condition_on_previous_text=False)
+    rows = [{"start": round(s.start, 2), "end": round(s.end, 2), "text": s.text.strip()} for s in segs if s.text.strip()]
+    return rows, lang, float(info.duration or 0)
+
+
+def llm_chat():
+    """chat(prompt, max_tokens) with the language model from Settings, or None when none is chosen."""
+    llm = SETTINGS["llm"]
+    if not llm.get("model"):
+        return None
+    provider, base, key = llm_args(llm["provider"], llm.get("base_url", ""), llm.get("api_key", ""))
+    return lambda prompt, max_tokens: cfg.chat(provider, base, key, llm["model"], prompt, max_tokens=max_tokens)
+
+
+def translate_rows(rows: list[dict], lang: str, job: dict) -> str:
+    """Fill the Hebrew lines; returns a message for the user when the translation could not finish ("" if it did)."""
+    chat = llm_chat()
+    if chat is None:
+        return NO_LLM
+    job.update(stage="translate", done=0, total=max(1, len(rows)), current="מתרגם לעברית…")
+    try:
+        missing = subtitles.translate(rows, lang, chat, on_progress=lambda d, t: job.update(done=d, total=t))
+    except RuntimeError as e:  # no connection to the model, a refused key…
+        return f"התרגום נעצר: {e}"
+    return f"{missing} שורות לא תורגמו — אפשר ללחוץ שוב על \"תרגם\"" if missing else ""
+
+
+def film_result(rows: list[dict], lang: str, name: str, duration: float, job: dict, note: str = ""):
+    """Keep the subtitles as files in the output folder too, and hand everything to the UI."""
+    folder = out_dir() / "תמלולים"
+    folder.mkdir(parents=True, exist_ok=True)
+    stem = UNSAFE_NAME.sub("", Path(name).stem).strip() or "סרט"
+    files = {"text": f"{stem} - כתוביות מקור.srt"}
+    if any(r.get("he") for r in rows):
+        files |= {"he": f"{stem} - כתוביות עברית.srt", "both": f"{stem} - כתוביות דו־לשוניות.srt"}
+    for key, fname in files.items():
+        (folder / fname).write_text(subtitles.to_srt(rows, key), encoding="utf-8")
+    job["folder"] = str(folder)
+    job["result"] = {"segments": rows, "language": lang, "language_name": subtitles.LANGS.get(lang, lang),
+                     "audio_seconds": duration, "srt": subtitles.to_srt(rows), "translate_note": note,
+                     "srt_he": subtitles.to_srt(rows, "he") if "he" in files else "",
+                     "srt_both": subtitles.to_srt(rows, "both") if "he" in files else "",
+                     "files": [str(folder / f) for f in files.values()], "name": name}
+
+
+@app.get("/api/transcribe/languages")
+def transcribe_languages():
+    return {"languages": subtitles.LANGS, "multi_installed": models_setup.installed("asr-multi"),
+            "llm": SETTINGS["llm"].get("model", "")}
+
+
+@app.post("/api/transcribe/film")
+def transcribe_film(media: UploadFile = File(...), language: str = Form("auto"),  # noqa: B008
+                    translate: bool = Form(True)):
+    """A film or a long recording, in the background: transcription, then (if asked) a Hebrew translation."""
+    if language not in subtitles.LANGS:
+        raise HTTPException(400, "שפה לא מוכרת")
+    raw, name = save_upload(media), media.filename or "סרט"
+
+    def work(job):
+        t0 = time.time()
+        try:
+            rows, lang, dur = film_rows(raw, language, job)
+        finally:
+            raw.unlink(missing_ok=True)
+        note = translate_rows(rows, lang, job) if translate and lang != "he" and rows else ""
+        film_result(rows, lang, name, dur, job, note)
+        job["result"]["took_seconds"] = time.time() - t0
+
+    return {"job": run_job({"kind": "film-asr", "stage": "transcribe", "current": "מעלה את הקובץ…"}, work)}
+
+
+@app.post("/api/transcribe/translate")
+def transcribe_translate(segments: str = Form(...), language: str = Form(""), name: str = Form("סרט")):
+    """Translate (again) subtitles already on screen, e.g. after choosing a language model."""
+    try:
+        rows = [{"start": float(r["start"]), "end": float(r["end"]), "text": str(r["text"]),
+                 **({"he": str(r["he"])} if r.get("he") else {})} for r in json.loads(segments)]
+    except (ValueError, KeyError, TypeError):
+        raise HTTPException(400, "כתוביות לא תקינות") from None
+    if llm_chat() is None:
+        raise HTTPException(409, NO_LLM)
+    todo = [r for r in rows if not r.get("he")] or rows  # only the missing lines, or everything once more
+
+    def work(job):
+        note = translate_rows(todo, language, job)
+        film_result(rows, language, name, rows[-1]["end"] if rows else 0, job, note)
+
+    return {"job": run_job({"kind": "film-translate", "stage": "translate"}, work)}
 
 def main(port: int = 8765):
     apply_threads()
