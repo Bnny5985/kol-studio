@@ -35,6 +35,8 @@ from renikud_onnx import G2P
 from scipy.signal import resample_poly
 
 from . import api_providers as apis
+from . import dicta, dub, dub_engine, online_subs
+from . import subtitles as subs
 from . import docs, fish_engine, latin, models_setup, paths, qwen_engine, sfx_engine, sfx_library, story
 from . import settings as cfg
 
@@ -199,6 +201,134 @@ def add_nikud(text: str) -> str:
     return "\n".join(out)
 
 
+HEB_MARKS = re.compile(r"[\u0591-\u05C7]")
+DAGESH, SHVA, HOLAM, SHURUK_DOT = "\u05bc", "\u05b0", "\u05b9", "\u05bc"
+HATAF = set("\u05b1\u05b2\u05b3")
+FRONT_VOWELS = set("\u05b4\u05b5\u05b6")  # hirik, tsere, segol: may be followed by a silent yod
+
+
+def _letters(form: str) -> list[tuple[str, str]]:
+    """A pointed word as (letter, its marks) pairs; shin/sin dots are left out of the marks."""
+    out = []
+    for ch in form:
+        if "א" <= ch <= "ת":
+            out.append([ch, ""])
+        elif out and ch not in "\u05c1\u05c2":
+            out[-1][1] += ch
+    return [(a, b) for a, b in out]
+
+
+def plausible(form: str, best: str) -> bool:
+    """Hebrew spelling rules that the letter-by-letter model can break when its second choices are mixed."""
+    L, B = _letters(form), _letters(best)
+    if len(L) != len(B):
+        return False
+    last = len(L) - 1
+    for i, ((ch, mk), (_, bmk)) in enumerate(zip(L, B)):
+        vowels = mk.replace(DAGESH, "")
+        prev = L[i - 1][1].replace(DAGESH, "") if i else ""
+        if not mk and bmk and ch not in "אויה" and i != last:
+            return False                                    # a letter left bare where one is needed
+        if i == last and mk != bmk:
+            ok = (ch in "חעה" and mk == "\u05b7") or (ch == "ה" and mk == DAGESH) or \
+                 (ch in "ךת" and mk in (SHVA, DAGESH + SHVA, "\u05b8")) or not mk
+            if not ok:
+                return False                                # nothing new under a final letter but the usual few
+        if DAGESH in mk and ch in "אחער" or (DAGESH in mk and ch == "ה" and i != last):
+            return False                                    # gutturals and resh take no dagesh
+        if HATAF & set(mk) and ch not in "אהחע":
+            return False
+        if ch == "ו" and DAGESH in mk and vowels:
+            return False                                    # וֹּ and the like
+        if ch == "ו" and mk in (HOLAM, SHURUK_DOT) and prev:
+            return False                                    # a vowel letter after a vowel
+        if ch == "ו" and not mk and i and HOLAM not in L[i - 1][1]:
+            if not (i == last and i >= 2 and L[i - 1][0] == "י" and "\u05b8" in L[i - 2][1]):
+                return False                                # a silent vav needs holam before it (or ָיו)
+        if ch == "י" and not mk and i and i != last and not (FRONT_VOWELS & set(prev)):
+            return False                                    # a silent yod needs hirik, tsere or segol before it
+        if i == 1 and vowels == SHVA and L[0][1].replace(DAGESH, "") == SHVA:
+            return False                                    # two shvas to open a word
+    return True
+
+
+def plain_map(text: str) -> tuple[str, list[int]]:
+    """The text without nikud, and where each of its characters sits in the pointed text."""
+    pos = [i for i, ch in enumerate(text) if not HEB_MARKS.fullmatch(ch)]
+    return "".join(text[i] for i in pos), pos
+
+
+def dicta_alternatives(text: str, start: int, end: int) -> dict:
+    """Dicta's dictionary options for the word at [start, end) of a pointed line."""
+    plain, pos = plain_map(text)
+    ps = sum(1 for i in pos if i < start)
+    at = 0
+    for t in dicta.tokens(plain):
+        a, b = at, at + len(t["str"])
+        at = b
+        if t["sep"] or not (a <= ps < b or (ps == b and b > a)):
+            continue
+        sa, sb = pos[a] if a < len(pos) else len(text), pos[b] if b < len(pos) else len(text)
+        lexes = {o["lex"] for o in t["options"]}
+        return {"start": sa, "end": sb, "current": text[sa:sb], "source": "dicta",
+                "options": [{"text": o["text"], "lex": o["lex"] if len(lexes) > 1 else ""} for o in t["options"][:14]]}
+    raise HTTPException(400, "לא נמצאה מילה בעברית")
+
+
+def nikud_alternatives(text: str, start: int, end: int, n: int = 6) -> dict:
+    """Other ways to point one word, read in the context of its line: the model's next-best vowels per letter,
+    combined by a small beam search. Gives homographs too (סֵפֶר / סַפָּר / סָפַר)."""
+    import numpy as np
+    from phonikud_onnx.model import MAT_LECT_TOKEN, NIKUD_CLASSES, SHIN_CLASSES, is_matres_letter
+    plain, pos = plain_map(text)
+    ps = sum(1 for i in pos if i < start)
+    pe = sum(1 for i in pos if i < end)
+    while ps < pe and not ("א" <= plain[ps] <= "ת"):
+        ps += 1
+    while pe > ps and not ("א" <= plain[pe - 1] <= "ת"):
+        pe -= 1
+    if ps >= pe:
+        raise HTTPException(400, "לא נמצאה מילה בעברית")
+    m = engines()[1].model
+    inputs, offsets = m._create_inputs([plain], "longest")
+    outs = dict(zip(m.output_names, m.session.run(m.output_names, inputs)))
+
+    def logsoft(v):
+        v = v - v.max()
+        return v - np.log(np.exp(v).sum())
+    tok = {o[0]: k for k, o in enumerate(offsets[0]) if o[1] - o[0] == 1}
+    beams = [("", 0.0)]
+    for c in range(ps, pe):
+        ch, k = plain[c], tok.get(c)
+        if k is None or not ("א" <= ch <= "ת"):
+            beams = [(b + ch, sc) for b, sc in beams]
+            continue
+        nl = logsoft(outs["nikud_logits"][0][k])
+        choices = []
+        for cls in np.argsort(-nl)[:4]:
+            mark = NIKUD_CLASSES[cls]
+            if mark == MAT_LECT_TOKEN:
+                if not is_matres_letter(ch):
+                    continue
+                mark = ""
+            choices.append((mark, float(nl[cls])))
+        shins = [("", 0.0)]
+        if ch == "ש":
+            sl = logsoft(outs["shin_logits"][0][k])
+            shins = [(SHIN_CLASSES[j], float(sl[j])) for j in range(2)]
+        nxt = [(b + ch + sh + mk, sc + s1 + s2) for b, sc in beams for sh, s1 in shins for mk, s2 in choices]
+        beams = sorted(nxt, key=lambda x: -x[1])[:60]
+    best = beams[0][0]
+    seen, opts = set(), []
+    for form, sc in beams:
+        p = float(np.exp(sc))
+        if form in seen or len(opts) >= n or (opts and (p < 0.002 or not plausible(form, best))):
+            continue
+        seen.add(form); opts.append({"text": form, "p": round(p, 3)})
+    a, b = pos[ps], (pos[pe] if pe < len(pos) else len(text))  # the word's span in the pointed text, marks included
+    return {"start": a, "end": b, "current": text[a:b], "options": opts, "source": "local"}
+
+
 def voice_payload(char_id: str) -> dict:
     if char_id in PRESETS:
         p = BUNDLE / "voices" / f"{char_id}.json"
@@ -259,10 +389,11 @@ def write_mp3(path: Path, samples: np.ndarray, sr: int, title: str = "", artist:
             out.metadata["title"] = title
         if artist:
             out.metadata["artist"] = artist
-        st = out.add_stream("libmp3lame", rate=sr, layout="mono")
-        st.bit_rate = 96_000
+        layout = "stereo" if samples.ndim == 2 else "mono"
+        st = out.add_stream("libmp3lame", rate=sr, layout=layout)
+        st.bit_rate = 192_000 if layout == "stereo" else 96_000
         pcm = (np.clip(samples, -1, 1) * 32767).astype(np.int16).reshape(1, -1)
-        frame = av.AudioFrame.from_ndarray(pcm, format="s16", layout="mono")
+        frame = av.AudioFrame.from_ndarray(pcm, format="s16", layout=layout)
         frame.sample_rate = sr
         for pkt in [*st.encode(frame), *st.encode(None)]:
             out.mux(pkt)
@@ -289,7 +420,8 @@ def transcript_match(transcript: str, heard: str) -> float:
 
 def save_upload(upload: UploadFile) -> Path:
     p = paths.TMP / f"up_{uuid.uuid4().hex}{Path(upload.filename or '').suffix.lower()}"
-    p.write_bytes(upload.file.read())
+    with p.open("wb") as out:  # streamed: a feature film can be several GB
+        shutil.copyfileobj(upload.file, out, 4 * 1024 * 1024)
     return p
 
 
@@ -339,7 +471,7 @@ app.mount("/assets", StaticFiles(directory=paths.RESOURCES / "assets"), name="as
 
 @app.get("/")
 def index():
-    return FileResponse(paths.RESOURCES / "index.html")
+    return FileResponse(paths.RESOURCES / "index.html", headers={"Cache-Control": "no-store"})  # never an old page after an update
 
 
 @app.get("/api/jobs/{job_id}")
@@ -681,6 +813,10 @@ def clone(name: str = Form(...), consent: bool = Form(False), transcript: str = 
         raise HTTPException(400, BAD_MEDIA) from None
     finally:
         raw.unlink(missing_ok=True)
+    return clone_from_samples(name, s44, transcript)
+
+
+def clone_from_samples(name: str, s44: np.ndarray, transcript: str = "", source: str = "שכפול מהקלטה") -> dict:
     if len(s44) < 44100 * 3:
         raise HTTPException(400, "ההקלטה קצרה מדי — צריך לפחות 3 שניות, עדיף 8–10")
     s16 = resample_poly(s44, 160, 441).astype(np.float32)
@@ -701,7 +837,7 @@ def clone(name: str = Form(...), consent: bool = Form(False), transcript: str = 
     clip = paths.TMP / f"clip_{uuid.uuid4().hex}.wav"
     sf.write(clip, s44[int(start * 44100): int(end * 44100)], 44100, subtype="PCM_16")
     payload = export_voice_style(str(clip), onnx_dir=str(BUNDLE / "onnx"), config=engines()[0].tts.cfgs)
-    meta = save_character(name, payload, {"source": "שכפול מהקלטה", "ref_seconds": round(end - start, 1),
+    meta = save_character(name, payload, {"source": source, "ref_seconds": round(end - start, 1),
                                           "quality": None if quality is None else round(quality, 2), "notes": notes})
     cdir = CHARS / meta["id"]
     clip.rename(cdir / "reference.wav")
@@ -1379,6 +1515,9 @@ def set_settings(data: str = Form(...)):
             SETTINGS[section].update({k: v for k, v in new[section].items() if k in SETTINGS[section]})
     if SETTINGS["llm"].get("api_key", "").startswith("••••"):  # the browser only sees the masked key
         SETTINGS["llm"]["api_key"] = old["llm"]["api_key"]
+    if SETTINGS["app"].get("opensubtitles_key", "").startswith("••••"):
+        SETTINGS["app"]["opensubtitles_key"] = old["app"]["opensubtitles_key"]
+    SETTINGS["app"]["opensubtitles_key"] = SETTINGS["app"]["opensubtitles_key"].strip()
     if SETTINGS["models"].get("hf_token", "").startswith("••••"):
         SETTINGS["models"]["hf_token"] = old["models"]["hf_token"]
     SETTINGS["models"]["hf_token"] = SETTINGS["models"]["hf_token"].strip()
@@ -1538,6 +1677,476 @@ def transcribe(media: UploadFile = File(...)):  # noqa: B008
     srt = "\n".join(f"{i}\n{srt_time(s['start'])} --> {srt_time(s['end'])}\n{s['text']}\n" for i, s in enumerate(rows, 1))
     return {"text": " ".join(s["text"] for s in rows), "srt": srt, "segments": rows,
             "audio_seconds": info.duration, "took_seconds": time.time() - t0}
+
+
+# --- subtitles for films (any language) ---
+
+SUBS_DIR_NAME = "כתוביות"
+_asr_multi = None
+
+
+def asr_multi(force_cpu: bool = False) -> WhisperModel:
+    """The multilingual Whisper (for films not in Hebrew), loaded on first use."""
+    global _asr_multi
+    with _asr_lock:
+        if _asr_multi is None or force_cpu:
+            path = str(paths.MODELS / models_setup.PACKS["asr-multi"].dest)
+            if not force_cpu and SETTINGS["models"]["asr_device"] in ("auto", "gpu"):
+                with contextlib.suppress(Exception):
+                    _asr_multi = WhisperModel(path, device="mps" if sys.platform == "darwin" else "cuda",
+                                              compute_type="float16")
+                    return _asr_multi
+            _asr_multi = WhisperModel(path, device="cpu", compute_type="int8")
+    return _asr_multi
+
+
+def subs_model(language: str):
+    """(model loader, name) for a film's spoken language: ivrit.ai for Hebrew, the multilingual one otherwise."""
+    if language == "he":
+        if not (models_setup.installed("asr") or models_setup.installed(models_setup.ASR_PACK.get(SETTINGS["models"]["asr"], "asr"))):
+            raise HTTPException(409, "מודל התמלול העברי לא מותקן — אפשר להוריד אותו בהגדרות")
+        return asr, "ivrit.ai"
+    if not models_setup.installed("asr-multi"):
+        raise HTTPException(409, "לתמלול בשפות אחרות צריך את מודל Whisper הרב־לשוני (1.6GB). "
+                                 "אפשר להוריד אותו כאן או בהגדרות ← מחשב ומודלים")
+    return asr_multi, "Whisper turbo"
+
+
+def media_fps(path: Path) -> float:
+    """Frame rate of the film's video stream (for 00:00:00:00 timecode); 25 for sound files or when unknown."""
+    with contextlib.suppress(Exception):
+        import av
+        with av.open(str(path)) as c:
+            if c.streams.video and c.streams.video[0].average_rate:
+                return float(c.streams.video[0].average_rate)
+    return 25.0
+
+
+@app.post("/api/subs/transcribe")
+def subs_transcribe(media: UploadFile = File(...), language: str = Form("he"),  # noqa: B008
+                    max_chars: int = Form(42)):
+    raw = save_upload(media)
+    language = language if language in subs.LANGUAGES or language == "auto" else "he"
+    max_chars = max(16, min(int(max_chars), 60))
+    conn = api_conn(SETTINGS["models"].get("asr_api", ""), "asr")
+    if not conn:
+        load, model_name = subs_model("he" if language == "he" else "multi")
+
+    def work(job):
+        try:
+            job.update(fps=media_fps(raw))
+            joiner = "" if language in subs.CJK else " "
+            if conn:  # a transcription service chosen in Settings
+                job.update(current=f"מתמלל ב־{apis.label(conn)}…")
+                try:
+                    segs, dur = apis.transcribe(conn, raw, "" if language == "auto" else language)
+                except apis.ApiError as ex:
+                    raise HTTPException(502, str(ex)) from None
+                found, words = language, subs.segments_to_words(segs)
+            else:
+                job.update(current=f"טוען את {model_name}…")
+                kw = {"language": None if language == "auto" else language, "beam_size": 5, "vad_filter": True,
+                      "word_timestamps": True}
+                words, found, dur, model = [], language, 0.0, None
+                for attempt in (0, 1):
+                    try:
+                        model = load(force_cpu=attempt == 1)
+                        gen, info = model.transcribe(str(raw), **kw)
+                        found, dur = info.language or language, info.duration or 0.0
+                        job.update(total=round(dur) or 1)
+                        words = []
+                        for seg in gen:  # progress by the position in the film
+                            words += subs.segments_to_words([seg])
+                            job.update(done=round(seg.end), current=f"מתמלל… {srt_time(seg.end)[:8]} מתוך {srt_time(dur)[:8]}")
+                        break
+                    except Exception as first:
+                        if attempt or model is None or getattr(model.model, "device", "cpu") == "cpu":
+                            raise HTTPException(400, BAD_MEDIA) from first
+                        print(f"[subs] GPU failed ({first!r}); using CPU")
+            cues = subs.make_cues(words, max_chars=max_chars, joiner=joiner)
+            job.update(cues=cues, language=found, duration=dur, done=job.get("total", 1),
+                       current=f"{len(cues)} כתוביות")
+        finally:
+            raw.unlink(missing_ok=True)
+
+    return {"job": run_job({"kind": "subs", "current": "מעלה את הקובץ…"}, work)}
+
+
+def subs_llm():
+    llm = SETTINGS["llm"]
+    if not llm.get("model"):
+        raise HTTPException(400, "לתרגום צריך מודל שפה. מגדירים אותו בהגדרות ← מודל שפה "
+                                 "(מקומי ב־LM Studio או Ollama, או שירות כמו OpenAI או Claude)")
+    provider, base, key = llm_args(llm["provider"], llm.get("base_url", ""), llm.get("api_key", ""))
+
+    def ask(prompt: str) -> str:
+        try:
+            return cfg.chat(provider, base, key, llm["model"], prompt, max_tokens=4000)
+        except RuntimeError as ex:
+            raise HTTPException(502, f"מודל השפה לא ענה: {ex}") from None
+    return ask, llm["model"]
+
+
+def cues_from(data: str) -> list[dict]:
+    try:
+        cues = json.loads(data)
+        return [{"start": float(c["start"]), "end": float(c["end"]), "text": str(c["text"])} for c in cues]
+    except (ValueError, KeyError, TypeError):
+        raise HTTPException(400, "הכתוביות לא תקינות") from None
+
+
+@app.post("/api/subs/translate")
+def subs_translate(cues: str = Form(...), target: str = Form(...), source: str = Form("")):
+    rows = cues_from(cues)
+    if target not in subs.LANGUAGES:
+        raise HTTPException(400, "שפה לא מוכרת")
+    ask, model = subs_llm()
+
+    def work(job):
+        job.update(total=len(rows), current=f"מתרגם ל{subs.lang_name(target)} ב־{model}…")
+        out = subs.translate_cues(rows, target, ask, source,
+                                  progress=lambda d, t: job.update(done=d, current=f"מתרגם… {d} מתוך {t}"))
+        job.update(cues=out, language=target)
+
+    return {"job": run_job({"kind": "subs-translate"}, work)}
+
+
+def nikud_source(source: str) -> str:
+    return source if source in ("local", "dicta") else SETTINGS["app"].get("nikud_source", "local")
+
+
+@app.post("/api/nikud/alternatives")
+def nikud_alts(text: str = Form(...), start: int = Form(...), end: int = Form(...), source: str = Form("")):
+    start, end = max(0, start), min(len(text), end)
+    if nikud_source(source) == "dicta":
+        try:
+            return dicta_alternatives(text, start, end)
+        except dicta.DictaError as e:
+            raise HTTPException(502, str(e)) from None
+    return nikud_alternatives(text, start, end)
+
+
+@app.post("/api/subs/nikud")
+def subs_nikud(cues: str = Form(...), source: str = Form("")):
+    rows = cues_from(cues)
+    if nikud_source(source) == "dicta":
+        sep = "\n\u2029\n"  # one request for the whole film; the paragraph mark keeps the subtitles apart
+        try:
+            pointed = dicta.point(sep.join(HEB_MARKS.sub("", c["text"]) for c in rows)).split(sep)
+        except dicta.DictaError as e:
+            raise HTTPException(502, str(e)) from None
+        if len(pointed) == len(rows):
+            for c, t in zip(rows, pointed, strict=True):
+                c["text"] = t
+            return {"cues": rows, "source": "dicta"}
+        try:  # the marks were moved: one subtitle at a time, so no text lands on the wrong time
+            for c in rows:
+                c["text"] = dicta.point(HEB_MARKS.sub("", c["text"]))
+        except dicta.DictaError as e:
+            raise HTTPException(502, str(e)) from None
+        return {"cues": rows, "source": "dicta"}
+    for c in rows:  # each subtitle on its own, its line breaks kept
+        c["text"] = add_nikud(HEB_MARKS.sub("", c["text"]))
+    return {"cues": rows, "source": "local"}
+
+
+@app.post("/api/subs/save")
+def subs_save(cues: str = Form(...), name: str = Form("כתוביות"), language: str = Form("he"),
+              fmt: str = Form("srt"), rtl_fix: bool = Form(True)):
+    rows = cues_from(cues)
+    if not rows:
+        raise HTTPException(400, "אין כתוביות לשמור")
+    folder = out_dir() / SUBS_DIR_NAME
+    folder.mkdir(parents=True, exist_ok=True)
+    rtl = rtl_fix and language in subs.RTL
+    stem = f"{safe_name(name, 'כתוביות', 60)}.{language}"
+    files = []
+    for f in (("srt", "vtt") if fmt == "both" else (fmt if fmt in ("srt", "vtt") else "srt",)):
+        p = folder / f"{stem}.{f}"
+        p.write_text(subs.to_srt(rows, rtl) if f == "srt" else subs.to_vtt(rows, rtl), encoding="utf-8")
+        files.append(str(p))
+    return {"files": files, "folder": str(folder)}
+
+
+@app.get("/api/subs/languages")
+def subs_languages():
+    llm = SETTINGS["llm"]
+    return {"languages": [{"code": k, "name": v[0]} for k, v in subs.LANGUAGES.items()], "rtl": sorted(subs.RTL),
+            "multi_installed": models_setup.installed("asr-multi"), "llm": llm.get("model", ""),
+            "asr_api": apis.label(c) if (c := api_conn(SETTINGS["models"].get("asr_api", ""), "asr")) else ""}
+
+
+# --- ready-made subtitles: from a file on the computer, or from OpenSubtitles ---
+
+def online_call(fn, *a, **kw):
+    try:
+        return fn(*a, **kw)
+    except online_subs.OnlineError as e:
+        raise HTTPException(400, str(e)) from None
+
+
+@app.get("/api/subs/online/status")
+def subs_online_status():
+    return {"has_key": bool(SETTINGS["app"].get("opensubtitles_key")), "site": online_subs.SITE}
+
+
+@app.post("/api/subs/online/search")
+def subs_online_search(query: str = Form(""), languages: str = Form(""), moviehash: str = Form("")):
+    if moviehash and not re.fullmatch(r"[0-9a-f]{16}", moviehash):
+        moviehash = ""
+    langs = [x for x in languages.split(",") if x in subs.LANGUAGES]
+    rows = online_call(online_subs.search, SETTINGS["app"].get("opensubtitles_key", ""), query, langs, moviehash)
+    for r in rows:
+        r["language_name"] = subs.lang_name(r["language"][:2]) if r["language"][:2] in subs.LANGUAGES else r["language"]
+    return {"results": rows}
+
+
+@app.post("/api/subs/online/get")
+def subs_online_get(file_id: int = Form(...), language: str = Form("")):
+    data, quota = online_call(online_subs.download, SETTINGS["app"].get("opensubtitles_key", ""), file_id)
+    lang = language[:2].lower()
+    cues = subs.parse_srt(subs.decode_text(data, lang))
+    if not cues:
+        raise HTTPException(400, "הקובץ שהורד ריק או לא בפורמט SRT")
+    return {"cues": cues, "language": lang if lang in subs.LANGUAGES else "he", **quota}
+
+
+@app.post("/api/subs/import")
+def subs_import(file: UploadFile = File(...), language: str = Form("")):  # noqa: B008
+    data = file.file.read(5_000_000)
+    cues = subs.parse_srt(subs.decode_text(data, language))
+    if not cues:
+        raise HTTPException(400, "לא מצאתי כתוביות בקובץ. צריך קובץ SRT או VTT")
+    return {"cues": cues}
+
+
+# --- dubbing a film from its subtitles ---
+
+DUB_DIR = paths.DATA / "dub"
+DUB_ID = re.compile(r"^[a-f0-9]{12}$")
+
+
+def dub_session(sid: str) -> tuple[Path, dict]:
+    if not DUB_ID.fullmatch(sid or ""):
+        raise HTTPException(400, "מזהה לא תקין")
+    d = DUB_DIR / sid
+    try:
+        return d, json.loads((d / "session.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise HTTPException(404, "הניתוח של הסרט לא נמצא. נתח אותו שוב") from None
+
+
+def dub_save(d: Path, meta: dict):
+    (d / "session.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+
+
+@app.get("/api/dub/status")
+def dub_status():
+    return {"tools": dub_engine.status(), "llm": SETTINGS["llm"].get("model", "")}
+
+
+@app.post("/api/dub/install")
+def dub_install():
+    return {"job": run_job({"current": "מתחיל…"}, dub_engine.install)}
+
+
+@app.post("/api/dub/analyze")
+def dub_analyze(media: UploadFile = File(...), cues: str = Form(...), title: str = Form("סרט"),  # noqa: B008
+                separate: bool = Form(True), speakers: int = Form(0)):
+    rows = cues_from(cues)
+    if not rows:
+        raise HTTPException(400, "אין כתוביות. צור אותן קודם בעמוד הכתוביות")
+    sid = uuid.uuid4().hex[:12]
+    d = DUB_DIR / sid
+    (d / "speakers").mkdir(parents=True)
+    raw = save_upload(media)
+    src = d / f"media{raw.suffix or '.mp4'}"
+    shutil.move(str(raw), src)
+    for old in sorted(DUB_DIR.iterdir(), key=lambda x: x.stat().st_mtime)[:-3]:  # keep the 3 newest analyses
+        if old != d:
+            shutil.rmtree(old, ignore_errors=True)
+
+    def work(job):
+        job.update(current="קורא את פס הקול של הסרט…")
+        try:
+            a44 = dub.load_audio(src)
+        except Exception:
+            raise HTTPException(400, BAD_MEDIA) from None
+        sf.write(d / "audio.wav", a44, dub.SR, subtype="PCM_16")
+        tools = dub_engine.installed()
+        separated = False
+        if separate and tools:
+            dub_engine.separate(d / "audio.wav", d / "speech.wav", d / "rest.wav", job)
+            separated = True
+        speech = sf.read(d / ("speech.wav" if separated else "audio.wav"), dtype="float32")[0].mean(1)
+        who = [0] * len(rows)
+        embs = [None] * len(rows)
+        if tools:
+            job.update(current="מזהה את הדוברים…", done=0)
+            sf.write(d / "speech16.wav", resample_poly(speech, 160, 441).astype(np.float32), 16000)
+            embs = dub_engine.embed(d / "speech16.wav", [(c["start"], c["end"]) for c in rows], job)
+            who = dub.cluster_speakers(embs, n_speakers=max(0, min(int(speakers), 12)),
+                                       seconds=[c["end"] - c["start"] for c in rows])
+        spk_list = []
+        for k in sorted(set(who)):
+            pick = dub.pick_sample(rows, who, k, embs) if tools else []
+            if not pick:
+                pick = [i for i, w in enumerate(who) if w == k][:6]
+            clip = [speech[int(rows[i]["start"] * dub.SR):int(rows[i]["end"] * dub.SR)] for i in pick]
+            gap = np.zeros(int(0.25 * dub.SR), np.float32)
+            sample = np.concatenate([x for c in clip for x in (c, gap)]) if clip else gap
+            sf.write(d / "speakers" / f"{k}.wav", sample, dub.SR, subtype="PCM_16")
+            secs = sum(c["end"] - c["start"] for c, w in zip(rows, who, strict=True) if w == k)
+            spk_list.append({"id": k, "name": f"דובר {k + 1}", "seconds": round(secs, 1), "lines": who.count(k),
+                             "text": " ".join(HEB_MARKS.sub("", rows[i]["text"]).replace("\n", " ") for i in pick)})
+        meta = {"sid": sid, "title": title, "media": src.name, "separated": separated, "tools": tools,
+                "cues": rows, "who": who, "speakers": spk_list, "has_video": bool(dub_has_video(src))}
+        dub_save(d, meta)
+        job.update(result=meta, current=f"נמצאו {len(spk_list)} דוברים", done=job.get("total", 1))
+
+    return {"job": run_job({"kind": "dub-analyze", "current": "מעלה את הסרט…"}, work)}
+
+
+def dub_has_video(path: Path) -> bool:
+    with contextlib.suppress(Exception), av.open(str(path)) as c:
+        return bool(c.streams.video)
+    return False
+
+
+@app.get("/api/dub/sample/{sid}/{k}")
+def dub_sample(sid: str, k: int):
+    d, _ = dub_session(sid)
+    p = d / "speakers" / f"{int(k)}.wav"
+    if not p.exists():
+        raise HTTPException(404, "אין דגימה")
+    return FileResponse(p, media_type="audio/wav")
+
+
+@app.post("/api/dub/clone")
+def dub_clone(sid: str = Form(...), speaker: int = Form(...), name: str = Form(...), consent: bool = Form(False)):
+    if not consent:
+        raise HTTPException(400, "שכפול קול של שחקן מותר רק בהסכמתו או עם זכויות על הסרט. סמן שיש לך הסכמה")
+    d, meta = dub_session(sid)
+    spk = next((s for s in meta["speakers"] if s["id"] == int(speaker)), None)
+    if not spk:
+        raise HTTPException(404, "הדובר לא נמצא")
+    s44 = sf.read(d / "speakers" / f"{int(speaker)}.wav", dtype="float32")[0]
+    return clone_from_samples(name.strip() or spk["name"], s44, spk.get("text", ""), source=f"שכפול מהסרט {meta['title']}")
+
+
+DIRECTIONS_PROMPT = """You are a dubbing director. Below are numbered lines of Hebrew film dialogue, with the speaker.
+Add stage directions in square brackets where they truly help the actor: at most one or two per line, many lines need none.
+Use ONLY these tags, exactly as written: {tags}.
+A style tag goes at the start of the line ([לחישה] ...), an event tag where it happens (... [צחוק] ...).
+Do not change, add, translate or remove any word of the dialogue. Keep line breaks out.
+Return exactly {n} lines, one per input line, as: <number>|<the line with tags>
+
+{lines}"""
+
+
+@app.post("/api/dub/directions")
+def dub_directions(cues: str = Form(...), names: str = Form("{}")):
+    rows = cues_from(cues)
+    try:
+        who = {int(k): v for k, v in json.loads(names).items()}
+        spk = [int(c.get("speaker", 0)) for c in json.loads(cues)]
+    except (ValueError, TypeError, AttributeError):
+        raise HTTPException(400, "נתונים לא תקינים") from None
+    ask, model = subs_llm()
+    tags = [n for n in story.STYLES if n != "רגיל"] + [n for n in story.EVENTS if not n.startswith("הפסקה")]
+    words = lambda t: story.TAG_RE.sub(" ", HEB_MARKS.sub("", t)).split()  # noqa: E731
+
+    def work(job):
+        out = [c["text"] for c in rows]
+        job.update(total=len(rows), current=f"מוסיף הוראות בימוי ב־{model}…")
+        for at in range(0, len(rows), 30):
+            part = list(range(at, min(len(rows), at + 30)))
+            lines = "\n".join(f"{j + 1}|{who.get(spk[i], f'דובר {spk[i] + 1}')}: {rows[i]['text'].replace(chr(10), ' ')}"
+                              for j, i in enumerate(part))
+            got = subs.parse_numbered(ask(DIRECTIONS_PROMPT.format(tags=", ".join(tags), n=len(part), lines=lines)), len(part))
+            for j, i in enumerate(part):
+                if not got:
+                    break
+                line = got[j].split(":", 1)[1].strip() if ":" in got[j].split("[")[0] else got[j].strip()
+                bad = [t for t in story.TAG_RE.findall(line) if t.strip() not in tags]
+                if not bad and words(line) == words(rows[i]["text"]):  # only directions were added
+                    out[i] = line
+            job.update(done=part[-1] + 1, current=f"הוראות בימוי… {part[-1] + 1} מתוך {len(rows)}")
+        job.update(texts=out)
+
+    return {"job": run_job({"kind": "dub-directions"}, work)}
+
+
+@app.post("/api/dub/render")
+def dub_render(sid: str = Form(...), cues: str = Form(...), cast: str = Form("{}"), engine: str = Form("auto"),
+               bed: str = Form("separated"), original_db: float = Form(-16.0), max_rate: float = Form(1.3)):
+    d, meta = dub_session(sid)
+    rows = cues_from(cues)
+    try:
+        spk = [int(c.get("speaker", 0)) for c in json.loads(cues)]
+        voices = {int(k): v for k, v in json.loads(cast).items() if v}
+    except (ValueError, TypeError, AttributeError):
+        raise HTTPException(400, "נתונים לא תקינים") from None
+    known = {c["id"] for c in characters()}
+    missing = sorted({s for s in spk if voices.get(s) not in known})
+    if missing:
+        names = {s["id"]: s["name"] for s in meta["speakers"]}
+        raise HTTPException(400, "בחר קול לכל דובר: " + ", ".join(names.get(m, f"דובר {m + 1}") for m in missing))
+    title = meta["title"]
+    folder = new_folder(title, "דיבוב")
+
+    def work(job):
+        folder.mkdir(parents=True)
+        use_sep = bed == "separated" and meta["separated"]
+        bed_audio = sf.read(d / ("rest.wav" if use_sep else "audio.wav"), dtype="float32")[0]
+        speech_file = d / ("speech.wav" if meta["separated"] else "audio.wav")  # read a line at a time: films are long
+        gain = 1.0 if use_sep else 10 ** (max(-60.0, min(0.0, original_db)) / 20)
+        placed, srt, script, fast = [], [], [f"# {title}"], 0
+        names = {s["id"]: s["name"] for s in meta["speakers"]}
+        job.update(total=len(rows), done=0)
+        for i, c in enumerate(rows):
+            who = names.get(spk[i], f"דובר {spk[i] + 1}").replace(":", " ")
+            text = " ".join(c["text"].split())
+            script.append(f"@{who}: {text}")
+            lines, _, _ = story.parse(f"@{who}: {text}")
+            if not lines:
+                job["done"] = i + 1
+                continue
+            job["current"] = f"{who}: {lines[0].text[:40]}"
+            y, sr = render_line(lines[0], voices[spk[i]], 1.0, engine)
+            if sr != dub.SR:
+                y = resample_poly(y, dub.SR, sr).astype(np.float32)
+            orig = sf.read(speech_file, start=int(c["start"] * dub.SR), stop=int(c["end"] * dub.SR), dtype="float32",
+                           always_2d=True)[0].mean(1)
+            if dub.rms(orig) > 1e-4 and dub.rms(y) > 1e-4:  # as loud as the actor was at that moment
+                y = y * float(np.clip(dub.rms(orig) / dub.rms(y), 0.35, 3.0))
+            nxt = rows[i + 1]["start"] if i + 1 < len(rows) else c["end"] + 2.0
+            y, rate = dub.fit(y, max(c["end"] - c["start"], nxt - c["start"] - 0.06), dub.SR, max(1.0, min(max_rate, 1.6)))
+            fast += rate > 1.01
+            placed.append((c["start"], y))
+            end = c["start"] + len(y) / dub.SR
+            srt.append(f"{len(srt) + 1}\n{srt_time(c['start'])} --> {srt_time(end)}\n{who}: {lines[0].text}\n")
+            job["done"] = i + 1
+        job["current"] = "מערבב את הדיבוב עם המוזיקה והאפקטים…"
+        length = max(len(bed_audio), max((int(a * dub.SR) + len(y) for a, y in placed), default=0))
+        mixd = dub.mix(length, placed, bed_audio, gain)
+        safe = safe_name(title, "סרט")
+        write_mp3(folder / f"{safe} - פס קול מדובב.mp3", mixd, dub.SR, title=f"{title} (מדובב)")
+        (folder / f"{safe} - כתוביות דיבוב.srt").write_text("\n".join(srt), encoding="utf-8")
+        cast_txt = "\n".join(f"{names.get(k, k)}: {v}" for k, v in voices.items())
+        (folder / "תסריט הדיבוב.txt").write_text(f"ליהוק:\n{cast_txt}\n\n" + "\n".join(script) + "\n", encoding="utf-8")
+        video = ""
+        if meta.get("has_video"):
+            job["current"] = "בונה את הסרט עם פס הקול החדש…"
+            try:
+                dub.mux_video(d / meta["media"], mixd, folder / f"{safe} - מדובב.mp4")
+                video = str(folder / f"{safe} - מדובב.mp4")
+            except Exception as ex:  # the sound track is still there
+                job["warning"] = f"לא הצלחתי לבנות את קובץ הווידאו ({type(ex).__name__}). פס הקול נשמר"
+        job.update(audio=str(folder / f"{safe} - פס קול מדובב.mp3"), video=video, sped_up=int(fast),
+                   current="הדיבוב מוכן")
+
+    return {"job": run_job({"kind": "dub-render", "folder": str(folder)}, work)}
 
 
 def main(port: int = 8765):

@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 310" aria-hidden="true">
+  <!-- Lemon Glass illustration: clear black-glass headphones with a lemon note. Light comes from the top-left corner. -->
+  <defs>
+    <linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="20" y1="70" x2="260" y2="290">
+      <stop offset="0" stop-color="#F6FF9A"/><stop offset=".22" stop-color="#E8F64A"/>
+      <stop offset=".42" stop-color="#FFFFFF" stop-opacity=".85"/><stop offset="1" stop-color="#FFFFFF" stop-opacity=".28"/>
+    </linearGradient>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2C2E2D" stop-opacity=".9"/><stop offset=".55" stop-color="#121313" stop-opacity=".92"/>
+      <stop offset="1" stop-color="#0A0B0B" stop-opacity=".95"/>
+    </linearGradient>
+    <linearGradient id="lemon" gradientUnits="userSpaceOnUse" x1="100" y1="120" x2="190" y2="240">
+      <stop offset="0" stop-color="#FBFFC8"/><stop offset=".45" stop-color="#E8F64A"/><stop offset="1" stop-color="#9FAA2C"/>
+    </linearGradient>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="6"/></filter>
+    <filter id="floor" x="-50%" y="-200%" width="200%" height="500%"><feGaussianBlur stdDeviation="5"/></filter>
+  </defs>
+
+  <!-- short reflections on the polished surface -->
+  <ellipse cx="54" cy="292" rx="30" ry="4" fill="#E8F64A" opacity=".55" filter="url(#floor)"/>
+  <ellipse cx="226" cy="292" rx="30" ry="4" fill="#FFFFFF" opacity=".22" filter="url(#floor)"/>
+  <ellipse cx="145" cy="282" rx="26" ry="3.5" fill="#E8F64A" opacity=".45" filter="url(#floor)"/>
+
+  <!-- headband: a glass tube -->
+  <g fill="none" stroke-linecap="round">
+    <path d="M52 182 V168 A88 88 0 0 1 228 168 V182" stroke="url(#rim)" stroke-width="19"/>
+    <path d="M52 182 V168 A88 88 0 0 1 228 168 V182" stroke="#0E0F0F" stroke-width="15" stroke-opacity=".94"/>
+    <path d="M52 182 V168 A88 88 0 0 1 228 168 V182" stroke="#FFFFFF" stroke-width="15" stroke-opacity=".05"/>
+    <path d="M58 166 A82 82 0 0 1 132 86" stroke="#FFFFFF" stroke-width="2.2" stroke-opacity=".8"/>
+    <path d="M58 166 A82 82 0 0 1 96 101" stroke="#E8F64A" stroke-width="5" stroke-opacity=".45" filter="url(#soft)"/>
+  </g>
+
+  <!-- ear cups -->
+  <g stroke-linecap="round">
+    <rect x="24" y="176" width="60" height="104" rx="30" fill="url(#body)" stroke="url(#rim)" stroke-width="2.6"/>
+    <rect x="44" y="188" width="34" height="80" rx="17" fill="#0A0B0B" stroke="#FFFFFF" stroke-opacity=".32" stroke-width="1.5"/>
+    <path d="M33 200 V252" stroke="#FFFFFF" stroke-opacity=".6" stroke-width="2.4" fill="none"/>
+    <path d="M30 196 Q30 182 44 178" stroke="#E8F64A" stroke-width="2.4" fill="none"/>
+
+    <rect x="196" y="176" width="60" height="104" rx="30" fill="url(#body)" stroke="url(#rim)" stroke-width="2.6"/>
+    <rect x="202" y="188" width="34" height="80" rx="17" fill="#0A0B0B" stroke="#FFFFFF" stroke-opacity=".28" stroke-width="1.5"/>
+    <path d="M247 204 V250" stroke="#FFFFFF" stroke-opacity=".35" stroke-width="2" fill="none"/>
+  </g>
+
+  <!-- the note: lemon glass, colour gathered at its rim -->
+  <g opacity=".5" filter="url(#soft)" fill="#E8F64A">
+    <path d="M121 150 L183 134 L183 150 L128 164 Z"/>
+    <ellipse cx="112" cy="236" rx="16" ry="11.5" transform="rotate(-20 112 236)"/>
+    <ellipse cx="170" cy="220" rx="16" ry="11.5" transform="rotate(-20 170 220)"/>
+  </g>
+  <g fill="#E8F64A" fill-opacity=".16" stroke="url(#lemon)" stroke-width="2.4" stroke-linejoin="round">
+    <path d="M121 150 L183 134 L183 150 L128 164 Z"/>
+    <rect x="121" y="150" width="7" height="86" rx="3"/>
+    <rect x="176" y="134" width="7" height="86" rx="3"/>
+    <ellipse cx="112" cy="236" rx="16" ry="11.5" transform="rotate(-20 112 236)"/>
+    <ellipse cx="170" cy="220" rx="16" ry="11.5" transform="rotate(-20 170 220)"/>
+  </g>
+  <g fill="#FFFFFF" opacity=".75">
+    <ellipse cx="105" cy="232" rx="5" ry="3" transform="rotate(-20 105 232)"/>
+    <ellipse cx="163" cy="216" rx="5" ry="3" transform="rotate(-20 163 216)"/>
+    <rect x="123" y="160" width="1.8" height="60" rx=".9"/>
+  </g>
+</svg>

@@ -5,313 +5,389 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>קול־סטודיו</title>
 <style>
-  /* ============ design tokens ============ */
+  /* ============ Lemon Glass · design tokens (docs: LEMON-GLASS.md) ============ */
   @font-face { font-family: "Rubik"; src: url("/assets/fonts/Rubik.ttf") format("truetype"); font-weight: 300 900; font-display: swap; }
+  @font-face { font-family: "Varela Round"; src: url("/assets/fonts/VarelaRound.ttf") format("truetype"); font-weight: 400; font-display: swap; }
   :root {
-    --accent: #ffb547; --accent2: #ff7a2f; --accent-ink: #1a1000;
+    --accent: #E8F64A; --accent2: #9BE84A; --accent-ink: #101112;      /* lemon = primary / focus, lime = active */
+    --lemon: var(--accent); --lime: var(--accent2);
     --grad: linear-gradient(135deg, var(--accent), var(--accent2));
-    --rim: #4f86ff; --rim2: #8b5cff; --wave: linear-gradient(90deg, #38bdf8, #6d7cff 45%, #b06bff);
-    --radius: 20px; --font: "Rubik", -apple-system, "Segoe UI", "Arial Hebrew", Arial, sans-serif; --text-size: 19px;
-    --stage: #070b1f; --stage-ink: #8e9ac8; --stage-now: #ffc35c;
-    --stage-done: color-mix(in srgb, var(--stage-ink) 40%, var(--stage));
+    --rim: var(--accent); --wave: linear-gradient(90deg, var(--accent), var(--accent2));
+    --radius: 18px; --font: "Rubik", -apple-system, "Segoe UI", "Arial Hebrew", Arial, sans-serif; --text-size: 18px;
+    --head: "Varela Round", "Rubik", "Arial Hebrew", Arial, sans-serif;
+    --stage: #0b0c0c; --stage-ink: #B8BAB3; --stage-now: #E8F64A;
+    --stage-done: color-mix(in srgb, var(--stage-ink) 42%, var(--stage));
+    --t: 150ms;
+    /* the gloss of black glass: a bright band at the top, the body dark, a coloured reflection close under it */
+    --gloss: linear-gradient(180deg, rgba(255, 255, 255, .20), rgba(255, 255, 255, .06) 42%, rgba(255, 255, 255, 0) 52%);
+    --glass-body: linear-gradient(180deg, #232524, #111212 60%, #0b0c0c);
+    --rim-neutral: rgba(242, 242, 236, .34);
   }
   :root[data-theme="dark"] {
-    --bg: #050817; --bg-2: #0a1030;
-    --panel: rgba(14, 22, 58, .62); --panel-2: rgba(26, 38, 92, .55); --field: rgba(8, 14, 40, .72);
-    --ink: #eef2ff; --muted: #93a0cf; --line: rgba(110, 150, 255, .18); --line-strong: rgba(110, 150, 255, .42);
-    --shadow: 0 18px 50px rgba(0, 3, 20, .6); --ok: #4ee3a3; --err: #ff7a8a; --warn: #ffc65c;
+    --bg: #101112; --bg-2: #141616; --surface: #181A1A;
+    --panel: rgba(255, 255, 255, .035); --panel-2: rgba(255, 255, 255, .06); --field: #151717;
+    --ink: #F2F2EC; --muted: #B8BAB3; --off: #7E817A;
+    --line: rgba(242, 242, 236, .10); --line-strong: rgba(242, 242, 236, .18);
+    --shadow: 0 18px 44px rgba(0, 0, 0, .55); --ok: #9BE84A; --err: #FF6248; --warn: #FFAD42;
+    --glass: linear-gradient(160deg, rgba(255, 255, 255, .07), rgba(255, 255, 255, .015) 38%, rgba(0, 0, 0, .18));
   }
-  :root[data-theme="light"] {
-    --bg: #eef2ff; --bg-2: #dfe6ff;
-    --panel: rgba(255, 255, 255, .78); --panel-2: rgba(255, 255, 255, .95); --field: rgba(255, 255, 255, .92);
-    --ink: #121a3a; --muted: #5b6690; --line: rgba(40, 70, 160, .14); --line-strong: rgba(40, 90, 220, .35);
-    --shadow: 0 12px 34px rgba(30, 50, 140, .13); --ok: #12935d; --err: #d23a4f; --warn: #a86b00;
+  :root[data-theme="light"] {  /* a quiet light variant; lemon is too pale on white, so its ink darkens */
+    --bg: #F2F2EC; --bg-2: #E9E9E2; --surface: #FFFFFF;
+    --panel: rgba(255, 255, 255, .8); --panel-2: #fff; --field: #fff;
+    --ink: #101112; --muted: #4F524C; --off: #8A8D86;
+    --line: rgba(16, 17, 18, .12); --line-strong: rgba(16, 17, 18, .22);
+    --shadow: 0 10px 28px rgba(16, 17, 18, .10); --ok: #3F7D12; --err: #C2361F; --warn: #9A5A00;
+    --glass: linear-gradient(160deg, #fff, #f6f6f1);
+    --rim: #7C8A00;
   }
   * { box-sizing: border-box; }
   html, body { min-height: 100%; }
   body { margin: 0; color: var(--ink); font: 16px/1.6 var(--font); background: var(--bg); overflow-x: hidden; }
+  /* charcoal canvas with one soft diagonal sheen, as if light falls on polished black glass */
   body::before { content: ""; position: fixed; inset: 0; z-index: -2; pointer-events: none;
-    background:
-      radial-gradient(60vw 50vh at 8% 4%, rgba(56, 120, 255, .30), transparent 65%),
-      radial-gradient(50vw 45vh at 96% 0%, rgba(139, 92, 255, .30), transparent 65%),
-      radial-gradient(40vw 40vh at 50% 105%, rgba(56, 189, 248, .14), transparent 70%),
-      linear-gradient(180deg, var(--bg-2), var(--bg) 55%); }
-  body::after { content: ""; position: fixed; z-index: -1; pointer-events: none; top: 0; left: 0; width: 46vw; height: 42vh;
-    background: linear-gradient(115deg, transparent 38%, rgba(255, 170, 70, .16) 47%, rgba(255, 140, 50, .05) 52%, transparent 60%);
-    filter: blur(6px); }
-  :root[data-theme="light"] body::after { opacity: .35; }
-  a { color: color-mix(in srgb, var(--rim) 70%, var(--ink)); }
-  ::selection { background: color-mix(in srgb, var(--rim) 45%, transparent); }
-  svg.i { width: 1.15em; height: 1.15em; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round;
-          stroke-linejoin: round; vertical-align: -.2em; flex: none; }
+    background: radial-gradient(70vw 60vh at 0% 0%, rgba(255, 255, 255, .045), transparent 60%),
+                linear-gradient(180deg, var(--bg-2), var(--bg) 60%); }
+  body::after { content: ""; position: fixed; z-index: -1; pointer-events: none; inset: 0;
+    background: linear-gradient(118deg, transparent 30%, rgba(255, 255, 255, .028) 42%, transparent 52%); }
+  :root[data-theme="light"] body::after { display: none; }
+  a { color: color-mix(in srgb, var(--rim) 80%, var(--ink)); }
+  ::selection { background: color-mix(in srgb, var(--accent) 38%, transparent); color: var(--ink); }
+  :focus-visible { outline: 2px solid var(--rim); outline-offset: 2px; }
+  svg.i { width: 1.15em; height: 1.15em; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+          vertical-align: -.2em; flex: none; stroke: currentColor; }
+  svg.i .rim { stroke: url(#lgGlass) currentColor; }   /* one light turn across the silhouette */
+  svg.i .body { display: none; stroke: rgba(242, 242, 236, .10); stroke-width: 4.2; }  /* the glass tube, on larger icons */
+  nav.tabs svg.i .body, .drop svg.i .body, .icon-btn svg.i .body { display: inline; }
+  nav.tabs button.on svg.i .rim, .drop svg.i .rim { stroke: url(#lgLemon) var(--accent); }
+  nav.tabs button.on svg.i .body, .drop svg.i .body { stroke: color-mix(in srgb, var(--accent) 22%, transparent); }
+  .btn:disabled svg.i .rim { stroke: var(--off); }
+  :root[data-theme="light"] svg.i .rim { stroke: currentColor; }
+  :root[data-theme="light"] svg.i .body { display: none; }
   svg.i.fill { fill: currentColor; stroke: none; }
+  .wp .tbtn svg.i .rim { stroke: currentColor; }
+  h1, h2, h3, .brand h1, .card h2, .pick-head h2 { font-family: var(--head); font-weight: 400; }
 
   /* ============ layout ============ */
   header { max-width: 1240px; margin: 0 auto; padding: 18px 24px 0; display: grid; grid-template-columns: 1fr auto 1fr;
            align-items: center; gap: 14px; position: relative; }
-  header .wave-deco { position: absolute; top: -10px; right: -40px; width: 380px; height: 120px; pointer-events: none; opacity: .75; }
+  header .wave-deco { display: none; }
   .brand { grid-column: 2; text-align: center; display: flex; flex-direction: column; align-items: center; }
-  .brand h1 { margin: 0; font: 800 38px/1.1 var(--font); letter-spacing: .5px; display: flex; align-items: center; gap: 12px;
-              background: linear-gradient(180deg, #fff, #c9d6ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
-  :root[data-theme="light"] .brand h1 { background: linear-gradient(180deg, #16204a, #3a4aa0); -webkit-background-clip: text; background-clip: text; }
+  .brand h1 { margin: 0; font-size: 38px; line-height: 1.1; color: var(--ink); display: flex; align-items: center; gap: 12px; }
   .brand h1 .mark { width: 54px; height: 40px; flex: none; }
   .brand .logo-img { width: 64px; height: 64px; border-radius: 16px; object-fit: cover; display: none;
-                     box-shadow: 0 0 30px rgba(120, 100, 255, .45); }
+                     box-shadow: 0 8px 22px -6px color-mix(in srgb, var(--accent) 45%, transparent); }
   .brand .logo-img.on { display: block; margin-bottom: 4px; }
   .brand .sub { margin: 4px 0 0; color: var(--muted); font-size: 15px; }
   .head-actions { grid-column: 3; justify-self: end; display: flex; gap: 10px; }
-  .icon-btn { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line-strong); background: var(--panel);
+  .icon-btn { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--rim-neutral); background: var(--gloss), var(--glass-body);
               color: var(--ink); cursor: pointer; display: grid; place-items: center; font-size: 20px; position: relative;
-              backdrop-filter: blur(14px); text-decoration: none; box-shadow: inset 0 0 14px rgba(80, 130, 255, .18); }
-  .icon-btn:hover { border-color: var(--rim); box-shadow: 0 0 18px rgba(80, 130, 255, .35), inset 0 0 14px rgba(80, 130, 255, .25); }
-  .icon-btn.on { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
-  .icon-btn .dot { position: absolute; top: 6px; left: 6px; width: 9px; height: 9px; border-radius: 50%; background: var(--grad);
-                   box-shadow: 0 0 10px var(--accent); display: none; }
+              text-decoration: none; box-shadow: 0 8px 12px -8px rgba(0, 0, 0, .9); transition: border-color var(--t), box-shadow var(--t); }
+  .icon-btn:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--line-strong)); }
+  .icon-btn.on { border-color: var(--rim); box-shadow: 0 6px 14px -6px color-mix(in srgb, var(--accent) 60%, transparent); }
+  .icon-btn .dot { position: absolute; top: 6px; left: 6px; width: 9px; height: 9px; border-radius: 50%; background: var(--warn); display: none; }
   .icon-btn.has-update .dot { display: block; }
   nav.tabs { max-width: 1240px; margin: 18px auto 0; padding: 0 24px; display: flex; justify-content: center; }
-  nav.tabs .bar { display: flex; gap: 12px; max-width: 100%; overflow-x: auto; padding: 6px 4px 10px; }
-  nav.tabs button { width: 132px; flex: none; border: 1px solid var(--line-strong); color: var(--ink); padding: 12px 8px 10px;
-                    border-radius: 16px; font: 600 15px/1.2 var(--font); cursor: pointer; white-space: nowrap;
-                    display: flex; flex-direction: column; align-items: center; gap: 7px;
-                    background: linear-gradient(180deg, rgba(40, 60, 140, .45), rgba(12, 18, 50, .7));
-                    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 8px 22px rgba(0, 0, 0, .35);
-                    transition: transform .15s, box-shadow .2s, border-color .2s; }
-  :root[data-theme="light"] nav.tabs button { background: linear-gradient(180deg, #fff, #e8eeff); }
-  nav.tabs button svg.i { width: 28px; height: 28px; color: #9cc0ff; }
-  nav.tabs button:hover { transform: translateY(-2px); border-color: var(--rim); box-shadow: 0 0 22px rgba(80, 130, 255, .35); }
-  nav.tabs button.on { border-color: color-mix(in srgb, var(--accent) 80%, #fff); color: #fff;
-                       background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 55%, #3a2200), color-mix(in srgb, var(--accent2) 30%, #140a00));
-                       box-shadow: 0 0 26px color-mix(in srgb, var(--accent) 55%, transparent), inset 0 1px 0 rgba(255, 255, 255, .25); }
-  nav.tabs button.on svg.i { color: #ffd38a; filter: drop-shadow(0 0 6px rgba(255, 180, 80, .8)); }
+  nav.tabs .bar { display: flex; gap: 10px; max-width: 100%; overflow-x: auto; padding: 6px 4px 12px; }
+  nav.tabs button { width: 124px; flex: none; border: 1px solid var(--rim-neutral); color: var(--ink); padding: 12px 8px 10px;
+                    border-radius: 16px; font: 500 15px/1.2 var(--font); cursor: pointer; white-space: nowrap;
+                    display: flex; flex-direction: column; align-items: center; gap: 7px; background: var(--gloss), var(--glass-body);
+                    box-shadow: 0 8px 14px -10px rgba(0, 0, 0, .9); transition: border-color var(--t), box-shadow var(--t); position: relative; }
+  nav.tabs button svg.i { width: 28px; height: 28px; color: var(--ink); }
+  nav.tabs button:hover { border-color: color-mix(in srgb, var(--accent) 40%, var(--line-strong)); }
+  nav.tabs button.on { border: 1.5px solid var(--accent);
+                       background: var(--gloss), linear-gradient(180deg, color-mix(in srgb, var(--accent) 20%, #1a1c18), #121311 70%);
+                       box-shadow: 0 10px 16px -10px color-mix(in srgb, var(--accent) 85%, transparent),
+                                   inset 0 -10px 16px -12px color-mix(in srgb, var(--accent) 60%, transparent); }
+  nav.tabs button.on svg.i { color: var(--rim); }
+  nav.tabs button.on::after { content: ""; position: absolute; bottom: -1px; inset-inline: 30%; height: 2px; border-radius: 2px;
+                              background: var(--rim); }  /* a mark, not only a colour */
   main { max-width: 1240px; margin: 0 auto; padding: 22px 24px 70px; }
-  section { display: none; animation: rise .25s ease; } section.on { display: block; }
-  @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  section { display: none; animation: rise .18s ease; } section.on { display: block; }
+  @keyframes rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
   .story-grid { display: grid; grid-template-columns: 1fr 310px; gap: 18px; align-items: start; }
   .speak-grid { display: grid; grid-template-columns: 1fr 300px; gap: 22px; align-items: start; }
-  .speak-grid > .studio { order: 2; }  /* on the left, as in the design */
+  .speak-grid > .studio { order: 2; }
+  .subs-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 18px; align-items: start; }
   @media (max-width: 980px) { .speak-grid > .studio { order: 0; position: static; } }
-  @media (max-width: 980px) { .two, .story-grid, .speak-grid { grid-template-columns: 1fr; } }
+  @media (max-width: 980px) { .two, .story-grid, .speak-grid, .subs-grid { grid-template-columns: 1fr; } }
   @media (max-width: 640px) { header, nav.tabs, main { padding-inline: 16px; } .brand .sub { display: none; }
                               header { grid-template-columns: 1fr auto; } .brand { grid-column: 1; text-align: start; align-items: flex-start; }
-                              .head-actions { grid-column: 2; } .brand h1 { font-size: 26px; } nav.tabs button { width: 96px; } }
+                              .head-actions { grid-column: 2; } .brand h1 { font-size: 26px; } nav.tabs button { width: 92px; } }
 
-  /* ============ components ============ */
-  .card { background: linear-gradient(165deg, var(--panel-2), var(--panel) 50%); border: 1px solid var(--line-strong);
-          border-radius: var(--radius); padding: 22px 24px; margin-bottom: 26px; position: relative; backdrop-filter: blur(18px);
-          box-shadow: var(--shadow), inset 0 0 0 1px rgba(255, 255, 255, .03), inset 0 0 40px rgba(70, 120, 255, .10),
-                      0 0 24px rgba(70, 120, 255, .12); }
-  .card::after { content: ""; position: absolute; inset: -1px 12% auto; height: 2px; pointer-events: none; border-radius: 2px;
-                 background: linear-gradient(90deg, transparent, rgba(120, 170, 255, .9), transparent); }
-  .card h2 { margin: 0 0 6px; font-size: 19px; font-weight: 700; display: flex; align-items: center; gap: 10px; }
-  .card h2::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--grad);
-                     box-shadow: 0 0 12px var(--accent); flex: none; }
-  .card h2.step { position: absolute; top: -19px; right: 22px; margin: 0; padding: 5px 18px 5px 8px; border-radius: 999px;
-                  background: linear-gradient(180deg, #1b2a6e, #0d1540); border: 1px solid var(--line-strong);
-                  box-shadow: 0 0 18px rgba(80, 130, 255, .35); font-size: 18px; }
-  :root[data-theme="light"] .card h2.step { background: linear-gradient(180deg, #fff, #e6ecff); }
+  /* ============ glass surfaces ============ */
+  .card { background: var(--glass); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px 24px;
+          margin-bottom: 26px; position: relative; isolation: isolate; box-shadow: var(--shadow), inset 0 1px 0 rgba(255, 255, 255, .05); }
+  /* a light rim: bright at one corner, fading along the edge (never the whole outline lit) */
+  .card::before { content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1.5px; pointer-events: none; z-index: 1;
+    background: radial-gradient(300px 150px at 0% 0%, var(--accent) 0 18%, color-mix(in srgb, var(--accent) 55%, transparent) 42%, transparent 78%),
+                linear-gradient(160deg, rgba(242, 242, 236, .42), rgba(242, 242, 236, .12) 30%, rgba(242, 242, 236, .08) 70%, rgba(242, 242, 236, .22));
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+  .card::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 0;
+    background: radial-gradient(220px 50px at 4% 0%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 75%),
+                radial-gradient(60px 160px at 0% 6%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 75%),
+                linear-gradient(180deg, rgba(255, 255, 255, .05), transparent 22%); }
+  :root[data-theme="light"] .card::after { display: none; }
+  .card > * { position: relative; z-index: 2; }
+  .card h2 { margin: 0 0 12px; padding-bottom: 10px; font-size: 21px; display: flex; align-items: center; gap: 10px;
+             border-bottom: 1px solid var(--line); }
+  .card h2::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--rim); flex: none; }
+  .card h2.step { border-bottom: 1px solid var(--line-strong); position: absolute; z-index: 3; top: -19px; right: 22px; margin: 0; padding: 5px 18px 5px 8px; border-radius: 999px;
+                  background: var(--surface, #181A1A); border: 1px solid var(--line-strong); font-size: 18px; }
   .card h2.step::before { display: none; }
-  .card h2.step .num { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 15px;
-                       background: linear-gradient(180deg, #5b8cff, #2f5be0); color: #fff; box-shadow: 0 0 10px rgba(80, 130, 255, .7); }
+  .card h2.step .num { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font: 500 15px var(--font);
+                       background: var(--accent); color: var(--accent-ink); }
   .card:has(> h2.step) { padding-top: 30px; margin-top: 12px; }
-  .card h3 { font-size: 15px; margin: 18px 0 8px; }
+  .card h3 { font-size: 16px; margin: 18px 0 8px; }
   .sub, .hint { color: var(--muted); font-size: 14px; }
   .hint { font-size: 13px; }
   .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
   .spacer { flex: 1; }
-  .btn { border: 0; border-radius: 14px; padding: 10px 20px; font: inherit; font-weight: 700; cursor: pointer; color: var(--accent-ink);
-         background: var(--grad); box-shadow: 0 0 20px color-mix(in srgb, var(--accent) 40%, transparent), inset 0 1px 0 rgba(255, 255, 255, .45);
-         transition: transform .15s, box-shadow .15s, filter .15s; white-space: nowrap; display: inline-flex; align-items: center; gap: 8px; }
-  .btn:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.07); }
-  .btn.sec { background: linear-gradient(180deg, rgba(50, 75, 170, .45), rgba(20, 30, 80, .6)); color: var(--ink); font-weight: 600;
-             box-shadow: inset 0 1px 0 rgba(255, 255, 255, .07); border: 1px solid var(--line-strong); }
-  :root[data-theme="light"] .btn.sec { background: linear-gradient(180deg, #fff, #eaf0ff); }
-  .btn.sec:hover:not(:disabled) { border-color: var(--rim); box-shadow: 0 0 14px rgba(80, 130, 255, .3); }
-  .btn.small { padding: 6px 12px; font-size: 14px; border-radius: 10px; }
-  .btn:disabled { opacity: .5; cursor: wait; transform: none; }
-  .btn.rec { background: linear-gradient(135deg, #ff3b5c, #ff7a59) !important; color: #fff !important; }
+
+  /* ============ buttons ============ */
+  /* primary: clear glass capsule with a sharp lemon edge; its reflection sits a little below and tightens on press */
+  .btn { border: 1.5px solid var(--accent); border-radius: 999px; padding: 10px 22px; font: inherit; font-weight: 500; cursor: pointer;
+         color: var(--ink); position: relative; white-space: nowrap; display: inline-flex; align-items: center; gap: 8px;
+         background: var(--gloss), linear-gradient(180deg, color-mix(in srgb, var(--accent) 24%, #1b1d18), color-mix(in srgb, var(--accent) 8%, #111210) 65%, #0d0e0c);
+         box-shadow: 0 10px 14px -9px color-mix(in srgb, var(--accent) 80%, transparent),
+                     inset 0 -8px 14px -10px color-mix(in srgb, var(--accent) 75%, transparent);
+         transition: box-shadow var(--t), border-color var(--t); }
+  .btn:hover:not(:disabled) { box-shadow: 0 10px 16px -8px color-mix(in srgb, var(--accent) 95%, transparent),
+                                          inset 0 -9px 15px -10px color-mix(in srgb, var(--accent) 90%, transparent); }
+  .btn:active:not(:disabled) { box-shadow: 0 4px 6px -4px color-mix(in srgb, var(--accent) 95%, transparent),
+                                           inset 0 -6px 10px -8px color-mix(in srgb, var(--accent) 95%, transparent); }
+  .btn.sec { border: 1px solid var(--rim-neutral); background: var(--gloss), var(--glass-body);
+             box-shadow: 0 10px 14px -10px rgba(0, 0, 0, .9), inset 0 -6px 12px -10px rgba(242, 242, 236, .25); }
+  .btn.sec:hover:not(:disabled) { border-color: rgba(242, 242, 236, .6); box-shadow: 0 10px 14px -10px rgba(0, 0, 0, .9), inset 0 -6px 12px -9px rgba(242, 242, 236, .35); }
+  .btn.sec:active:not(:disabled) { box-shadow: 0 3px 5px -3px rgba(0, 0, 0, .9), inset 0 -4px 8px -7px rgba(242, 242, 236, .4); }
+  .btn.danger, .btn.sec.danger { border: 1px solid color-mix(in srgb, var(--err) 80%, transparent);
+    background: var(--gloss), linear-gradient(180deg, color-mix(in srgb, var(--err) 18%, #1c1615), #120f0e 70%); }
+  .btn.danger::before { content: "✕"; font-size: .85em; color: var(--err); }
+  .btn.danger:hover:not(:disabled) { box-shadow: 0 8px 14px -9px color-mix(in srgb, var(--err) 80%, transparent); border-color: var(--err); }
+  .btn.small { padding: 6px 14px; font-size: 14px; }
+  .btn:disabled { color: var(--off); border-color: var(--line-strong); background: var(--glass-body); box-shadow: none; cursor: not-allowed; }
+  .btn.busy:disabled { cursor: wait; }
+  .btn.rec { border-color: var(--err) !important; color: var(--ink) !important;
+             box-shadow: 0 9px 16px -10px color-mix(in srgb, var(--err) 80%, transparent) !important; }
+  .btn.rec::before { content: ""; width: 9px; height: 9px; border-radius: 2px; background: var(--err); }
+
+  /* ============ fields ============ */
   input[type=text], input[type=number], input[type=search], input[type=password], select, textarea {
     background: var(--field); color: var(--ink); border: 1px solid var(--line-strong); border-radius: 12px; font: inherit;
-    padding: 9px 12px; outline: none; transition: border-color .15s, box-shadow .15s; }
-  input:focus, select:focus, textarea:focus { border-color: var(--rim); box-shadow: 0 0 0 3px rgba(80, 130, 255, .22), 0 0 18px rgba(80, 130, 255, .2); }
-  select option { background: #0b1230; color: var(--ink); }
-  :root[data-theme="light"] select option { background: #fff; }
+    padding: 9px 12px; outline: none; transition: border-color var(--t), box-shadow var(--t);
+    box-shadow: inset 0 2px 8px rgba(0, 0, 0, .28); }
+  :root[data-theme="light"] :is(input, select, textarea) { box-shadow: none; }
+  input:focus, select:focus, textarea:focus { border-color: var(--rim);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent), inset 0 2px 8px rgba(0, 0, 0, .28); }
+  select { appearance: none; -webkit-appearance: none; padding-inline-start: 12px; padding-inline-end: 34px; cursor: pointer;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23F2F2EC' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: left 12px center; }
+  :root[data-theme="light"] select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23101112' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+  select option { background: #181A1A; color: #F2F2EC; }
+  select option:checked { background: #2a2d1a; }
+  :root[data-theme="light"] select option { background: #fff; color: #101112; }
   input[type=file] { color: var(--muted); font: inherit; font-size: 14px; max-width: 100%; }
-  input[type=file]::file-selector-button { border: 1px solid var(--line-strong); background: var(--panel-2); color: var(--ink);
-    border-radius: 10px; padding: 7px 12px; margin-inline-end: 10px; font: inherit; cursor: pointer; }
-  input[type=range] { -webkit-appearance: none; appearance: none; height: 22px; background: transparent; cursor: pointer; }
-  input[type=range]::-webkit-slider-runnable-track { height: 5px; border-radius: 99px;
-    background: linear-gradient(90deg, rgba(140, 160, 220, .25) var(--p, 50%), var(--rim) var(--p, 50%)); }
-  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; margin-top: -5.5px;
-    background: #fff; box-shadow: 0 0 0 3px var(--rim), 0 0 12px rgba(80, 130, 255, .8); }
-  input[type=checkbox] { accent-color: var(--rim); width: 16px; height: 16px; vertical-align: middle; }
-  textarea { width: 100%; min-height: 140px; resize: vertical; font-size: var(--text-size); line-height: 1.9; margin-top: 12px; }
-  textarea.nikud { font-size: calc(var(--text-size) + 4px); line-height: 2.1; }
+  input[type=file]::file-selector-button { border: 1px solid var(--line-strong); background: var(--surface, #181A1A); color: var(--ink);
+    border-radius: 999px; padding: 7px 14px; margin-inline-end: 10px; font: inherit; cursor: pointer; }
+  /* slider: neutral rail, filled range, a glass drop of a handle */
+  input[type=range] { -webkit-appearance: none; appearance: none; height: 28px; background: transparent; cursor: pointer; border-radius: 99px; }
+  input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 99px;
+    background: linear-gradient(90deg, rgba(242, 242, 236, .14) var(--p, 50%), var(--accent) var(--p, 50%)); }
+  :root[data-theme="light"] input[type=range]::-webkit-slider-runnable-track {
+    background: linear-gradient(90deg, rgba(16, 17, 18, .14) var(--p, 50%), var(--rim) var(--p, 50%)); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 24px; border-radius: 50%; margin-top: -9px;
+    background: radial-gradient(circle at 34% 28%, #fff 0 9%, #FBFFD6 16%, var(--accent) 48%, color-mix(in srgb, var(--accent) 55%, #2a2c10) 100%);
+    border: 1px solid rgba(255, 255, 255, .7); box-shadow: 0 6px 8px -3px color-mix(in srgb, var(--accent) 75%, transparent), 0 2px 3px rgba(0, 0, 0, .6);
+    transition: box-shadow var(--t); }
+  input[type=range]:disabled::-webkit-slider-thumb { background: radial-gradient(circle at 34% 28%, #fff 0 9%, #9a9d96 50%, #4a4c48); box-shadow: none; }
+  input[type=range]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  input[type=range]:active::-webkit-slider-thumb { box-shadow: 0 2px 5px -2px color-mix(in srgb, var(--accent) 90%, transparent); }
+  input[type=checkbox] { -webkit-appearance: none; appearance: none; width: 42px; height: 24px; border-radius: 99px; flex: none;
+    position: relative; cursor: pointer; vertical-align: middle; margin: 0 4px; border: 1px solid var(--rim-neutral);
+    background: linear-gradient(180deg, #0a0b0b, #1c1e1d); box-shadow: inset 0 2px 5px rgba(0, 0, 0, .7);
+    transition: background var(--t), border-color var(--t), box-shadow var(--t); }
+  input[type=checkbox]::before { content: ""; position: absolute; top: 2px; inset-inline-start: 2px; width: 18px; height: 18px; border-radius: 50%;
+    background: radial-gradient(circle at 34% 28%, #fff 0 10%, #a9aca5 55%, #575955); transition: inset-inline-start var(--t); }
+  input[type=checkbox]:checked { border-color: var(--accent2);
+    background: var(--gloss), linear-gradient(180deg, color-mix(in srgb, var(--accent2) 60%, #101112), color-mix(in srgb, var(--accent2) 35%, #101112));
+    box-shadow: 0 6px 10px -7px var(--accent2), inset 0 -4px 8px -6px var(--accent2); }
+  input[type=checkbox]:checked::before { inset-inline-start: 20px;
+    background: radial-gradient(circle at 34% 28%, #fff 0 10%, #FBFFD6 18%, var(--accent) 55%, #8e9a26); }
+  input[type=checkbox]:checked::after { content: "✓"; position: absolute; inset-inline-start: 6px; top: 50%; transform: translateY(-52%);
+    font: 700 12px/1 var(--font); color: #101112; }
+  input[type=checkbox]:disabled { opacity: 1; border-color: var(--line); background: #151717; cursor: not-allowed; }
+  input[type=checkbox]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  textarea { width: 100%; min-height: 140px; resize: vertical; font-size: var(--text-size); line-height: 1.95; margin-top: 12px; }
+  textarea.nikud { font-size: calc(var(--text-size) + 4px); line-height: 2.15; }
   textarea.small { min-height: 74px; font-size: 16px; margin-top: 6px; }
   textarea.script { min-height: 360px; font-size: 18px; line-height: 2; }
   label { color: var(--muted); font-size: 14px; }
   .status { font-size: 14px; color: var(--muted); min-height: 1.4em; }
   .status.err { color: var(--err); } .status.ok { color: var(--ok); } .status.warn { color: var(--warn); }
+  .status.err::before { content: "⚠ "; } .status.ok:not(:empty)::before { content: ""; }
   audio { width: 100%; margin-top: 12px; border-radius: 999px; }
-  :root[data-theme="dark"] audio { filter: invert(1) hue-rotate(180deg) saturate(.7); opacity: .9; }
+  :root[data-theme="dark"] audio { filter: invert(1) grayscale(1); }
   progress { width: 220px; height: 8px; border-radius: 99px; overflow: hidden; appearance: none; border: 0; background: var(--field); }
-  progress::-webkit-progress-bar { background: var(--field); }
+  progress::-webkit-progress-bar { background: rgba(242, 242, 236, .10); }
   progress::-webkit-progress-value { background: var(--wave); border-radius: 99px; }
   pre { white-space: pre-wrap; background: var(--field); border: 1px solid var(--line); border-radius: 14px; padding: 14px;
         max-height: 340px; overflow: auto; font: 15px/1.8 var(--font); }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
-  .chip { border: 1px solid var(--line-strong); background: var(--field); color: var(--ink); border-radius: 999px; padding: 6px 14px;
-          font: inherit; font-size: 14px; cursor: pointer; transition: all .15s; }
-  .chip:hover { border-color: var(--rim); }
-  .chip.on { color: var(--accent-ink); border-color: transparent; background: var(--grad);
-             box-shadow: 0 0 16px color-mix(in srgb, var(--accent) 45%, transparent); }
-  .chip small { opacity: .75; }
+  .chip { border: 1px solid var(--line-strong); background: var(--glass); color: var(--ink); border-radius: 999px; padding: 6px 14px;
+          font: inherit; font-size: 14px; cursor: pointer; transition: border-color var(--t), box-shadow var(--t); }
+  .chip:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line-strong)); }
+  .chip.on { border-color: var(--rim); font-weight: 500;
+             box-shadow: 0 7px 12px -9px color-mix(in srgb, var(--accent) 80%, transparent), inset 0 -2px 0 var(--rim); }
+  .chip small { color: var(--muted); }
   .badge { font-size: 12px; border-radius: 999px; padding: 2px 9px; border: 1px solid var(--line); white-space: nowrap; color: var(--muted); }
   .badge.ok { border-color: color-mix(in srgb, var(--ok) 60%, transparent); color: var(--ok); }
   .badge.warn { border-color: color-mix(in srgb, var(--warn) 60%, transparent); color: var(--warn); }
-  .readout { font-size: 26px; font-weight: 750; background: var(--grad); -webkit-background-clip: text; background-clip: text;
-             color: transparent; line-height: 1.2; }
-  .toast { position: fixed; bottom: 22px; left: 50%; transform: translate(-50%, 30px); opacity: 0; transition: all .25s;
-           background: var(--panel-2); border: 1px solid var(--line-strong); border-radius: 999px; padding: 9px 18px; z-index: 50;
-           box-shadow: var(--shadow); backdrop-filter: blur(16px); pointer-events: none; }
+  .readout { font-size: 26px; font-weight: 500; color: var(--ink); line-height: 1.2; font-variant-numeric: tabular-nums; }
+  .toast { position: fixed; bottom: 22px; left: 50%; transform: translate(-50%, 24px); opacity: 0; transition: all .18s;
+           background: var(--surface, #181A1A); border: 1px solid var(--line-strong); border-radius: 999px; padding: 9px 18px; z-index: 50;
+           box-shadow: var(--shadow); pointer-events: none; color: var(--ink); }
   .toast.show { opacity: 1; transform: translate(-50%, 0); }
   dialog { width: min(560px, calc(100vw - 32px)); border: 1px solid var(--line-strong); border-radius: 22px; padding: 22px;
-           background: linear-gradient(165deg, #121c4a, #080d26); color: var(--ink);
-           box-shadow: var(--shadow), 0 0 40px rgba(80, 130, 255, .25); }
-  :root[data-theme="light"] dialog { background: #fff; }
-  .read-card { margin: 12px 0 4px; padding: 16px 18px; border-radius: 16px; border: 1px solid var(--line);
-    background: rgba(255,255,255,.035); transition: border-color .2s, box-shadow .2s; }
-  .read-card.live { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+           background: var(--surface, #181A1A); color: var(--ink); box-shadow: var(--shadow), inset 0 1px 0 rgba(255, 255, 255, .06); }
+  dialog::backdrop { background: rgba(5, 5, 6, .7); backdrop-filter: blur(3px); }
+  mark { background: color-mix(in srgb, var(--accent) 38%, transparent); color: inherit; border-radius: 4px; }
+  .read-card { margin: 12px 0 4px; padding: 16px 18px; border-radius: 16px; border: 1px solid var(--line); background: var(--field);
+               transition: border-color var(--t), box-shadow var(--t); }
+  .read-card.live { border-color: var(--err); box-shadow: 0 10px 18px -12px color-mix(in srgb, var(--err) 80%, transparent); }
   .read-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
-  .read-text { font-size: 27px; line-height: 2.05; margin: 10px 0; font-weight: 500; }
+  .read-text { font-size: 27px; line-height: 2.1; margin: 10px 0; font-weight: 400; color: var(--ink); }
   .restore-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-start;
     margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
-  .restore-row select { width: auto; min-width: 160px; padding: 6px 10px; font-size: 14px; }
+  .restore-row select { width: auto; min-width: 180px; padding-block: 6px; font-size: 14px; }
   .api-list { display: grid; gap: 10px; margin: 10px 0; }
   .api-item { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 14px; border: 1px solid var(--line);
-    border-radius: 14px; background: rgba(255,255,255,.03); }
+    border-radius: 14px; background: var(--field); }
   .api-item b { font-size: 16px; } .api-item .hint { flex: 1; min-width: 180px; }
   .api-form > summary { list-style: none; display: inline-flex; cursor: pointer; }
   .api-form > summary::-webkit-details-marker { display: none; }
-  dialog::backdrop { background: rgba(2, 4, 16, .65); backdrop-filter: blur(4px); }
-  mark { background: color-mix(in srgb, var(--accent) 40%, transparent); color: inherit; border-radius: 4px; }
 
   /* ============ studio panel, drop zone, wave player ============ */
   .studio { position: sticky; top: 14px; }
   .studio .card { margin-bottom: 0; }
   .studio h2 { justify-content: flex-start; }
   .studio .blk { border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; margin-top: 12px; background: var(--field); }
-  .studio .blk-h { display: flex; align-items: center; gap: 8px; font-weight: 650; font-size: 14px; color: var(--ink); margin-bottom: 8px; }
+  .studio .blk-h { display: flex; align-items: center; gap: 8px; font-weight: 500; font-size: 14px; color: var(--ink); margin-bottom: 8px; }
   .carousel { display: grid; grid-template-columns: 30px auto 1fr 30px; align-items: center; gap: 10px; }
-  .carousel .arrow { width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--line-strong); background: transparent;
+  .carousel .arrow { width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--line-strong); background: var(--glass);
                      color: var(--ink); cursor: pointer; display: grid; place-items: center; }
   .carousel .arrow:hover { border-color: var(--rim); }
-  .carousel .avatar { width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; font: 800 24px var(--font);
-                      color: #fff; box-shadow: 0 0 0 2px rgba(120, 160, 255, .6), 0 0 16px rgba(80, 130, 255, .45); }
-  .carousel .who b { display: block; font-size: 17px; } .carousel .who small { color: var(--muted); font-size: 13px; }
+  .carousel .avatar { width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; font: 500 24px var(--head);
+                      color: var(--accent-ink); border: 1px solid rgba(255, 255, 255, .45); }
+  .carousel .who b { display: block; font-size: 17px; font-weight: 500; } .carousel .who small { color: var(--muted); font-size: 13px; }
   .slider { margin-top: 10px; }
   .slider .top { display: flex; justify-content: space-between; align-items: center; font-size: 14px; color: var(--muted); }
-  .slider .top b { color: var(--ink); font-weight: 600; }
+  .slider .top b { color: var(--ink); font-weight: 500; font-variant-numeric: tabular-nums; direction: ltr;
+                   border: 1px solid var(--line-strong); border-radius: 999px; padding: 0 9px; font-size: 13px; }
   .slider input[type=range] { width: 100%; }
   .studio select { width: 100%; }
   .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-  .presets button { border: 1px solid var(--line-strong); background: transparent; color: var(--ink); border-radius: 999px;
+  .presets button { border: 1px solid var(--line-strong); background: var(--glass); color: var(--ink); border-radius: 999px;
                     padding: 3px 10px; font: inherit; font-size: 13px; cursor: pointer; }
-  .presets button:hover { border-color: var(--accent); }
-  .presets button .x { opacity: .5; margin-inline-start: 6px; }
+  .presets button:hover { border-color: var(--rim); }
+  .presets button .x { color: var(--muted); margin-inline-start: 6px; }
   .text-grid { display: grid; grid-template-columns: 1fr 260px; gap: 16px; align-items: stretch; margin-top: 12px; }
   @media (max-width: 760px) { .text-grid { grid-template-columns: 1fr; } }
   .text-grid textarea { margin-top: 0; height: 100%; }
   .drop { border: 1.5px dashed var(--line-strong); border-radius: 16px; display: flex; flex-direction: column; align-items: center;
           justify-content: center; gap: 8px; padding: 16px; text-align: center; cursor: pointer; color: var(--muted);
-          background: rgba(10, 18, 50, .35); transition: border-color .15s, background .15s; min-height: 150px; }
-  .drop svg.i { width: 34px; height: 34px; color: #9cc0ff; }
-  .drop.over, .drop:hover { border-color: var(--rim); background: rgba(40, 70, 170, .25); }
+          background: var(--field); transition: border-color var(--t), box-shadow var(--t); min-height: 150px; }
+  .drop svg.i { width: 34px; height: 34px; color: var(--rim); }
+  .drop.over, .drop:hover { border-color: var(--rim); box-shadow: inset 0 -14px 24px -20px color-mix(in srgb, var(--accent) 80%, transparent); }
   .drop input[type=file] { display: none; }
   .drop .fname { color: var(--ink); font-size: 13px; word-break: break-all; }
-  .wp { display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: center; margin-top: 14px; }
-  .wp .transport { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 999px;
-                   background: rgba(10, 16, 46, .8); border: 1px solid var(--line-strong); }
-  .wp .tbtn { width: 36px; height: 36px; border: 0; border-radius: 50%; background: transparent; color: var(--ink); cursor: pointer;
-              display: grid; place-items: center; font-size: 18px; }
-  .wp .tbtn:hover { color: #9cc0ff; } .wp .tbtn.on { color: var(--accent); }
-  .wp .tbtn.play { width: 54px; height: 54px; color: var(--accent-ink); background: var(--grad);
-                   box-shadow: 0 0 0 3px rgba(255, 190, 90, .35), 0 0 24px color-mix(in srgb, var(--accent) 70%, transparent); }
+  .wp { display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: center; margin-top: 14px; padding: 8px 12px;
+        border: 1px solid var(--line); border-radius: 22px; background: var(--glass); }
+  .wp .transport { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 999px; background: transparent; }
+  .wp .tbtn { width: 36px; height: 36px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer;
+              display: grid; place-items: center; font-size: 18px; transition: color var(--t); }
+  .wp .tbtn:hover { color: var(--ink); } .wp .tbtn.on { color: var(--rim); }
+  /* the play control is the one "active" lime body on the bar */
+  .wp .tbtn.play { width: 56px; height: 56px; color: #fff; border: 1.5px solid var(--accent2);
+                   background: radial-gradient(circle at 50% 18%, rgba(255, 255, 255, .45), rgba(255, 255, 255, 0) 38%),
+                               radial-gradient(circle at 50% 70%, color-mix(in srgb, var(--accent2) 70%, #101112), color-mix(in srgb, var(--accent2) 22%, #0b0c0c) 75%);
+                   box-shadow: 0 10px 16px -8px var(--accent2), inset 0 -6px 10px -6px var(--accent2); }
   .wp .tbtn.play svg.i { width: 24px; height: 24px; }
   .wp .track { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; min-width: 0; }
   .wp canvas { width: 100%; height: 56px; cursor: pointer; display: block; }
   .wp .time { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; direction: ltr; }
   .wp .side { display: flex; gap: 4px; }
-  .wp.empty { opacity: .45; pointer-events: none; }
+  .wp.empty .tbtn.play { border-color: var(--line-strong); background: var(--glass-body); box-shadow: none; }
+  .wp.empty { pointer-events: none; } .wp.empty canvas { opacity: .4; } .wp.empty .time, .wp.empty .tbtn { color: var(--off); }
   @media (max-width: 640px) { .wp { grid-template-columns: 1fr; } .wp .transport { justify-self: center; } }
 
   /* ============ characters ============ */
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; margin-top: 14px; }
   .char { border: 1px solid var(--line); border-radius: 16px; padding: 14px; background: var(--field); position: relative; }
-  .char .av { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; font-weight: 800; color: #fff;
-              margin-bottom: 8px; }
-  .char b { display: block; font-size: 16px; } .char small { color: var(--muted); display: block; font-size: 13px; }
-  .char .acts { display: flex; gap: 6px; margin-top: 10px; }
+  .char .av { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; font: 500 18px var(--head);
+              color: var(--accent-ink); margin-bottom: 8px; border: 1px solid rgba(255, 255, 255, .4); }
+  .char b { display: block; font-size: 16px; font-weight: 500; } .char small { color: var(--muted); display: block; font-size: 13px; }
+  .char .acts { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
 
   /* ============ teleprompter ============ */
   #stage { background: var(--stage); border-radius: var(--radius); height: 62vh; min-height: 360px; overflow-y: auto;
            position: relative; scroll-behavior: smooth; padding: 0 8%; border: 1px solid var(--line); box-shadow: var(--shadow); }
   #stage:fullscreen { border-radius: 0; height: 100vh; padding: 0 12%; }
   #stage .pad { height: 50%; }
-  #stage h3 { color: color-mix(in srgb, var(--accent) 75%, #fff); font-size: .6em; margin: 1.4em 0 .4em; font-weight: 650; }
-  #stage p { margin: 0; padding: .18em 0; color: var(--stage-ink); cursor: pointer; transition: color .25s;
-             font: 650 var(--tp-size, 36px)/1.55 var(--font); }
+  #stage h3 { color: var(--muted); font-size: .6em; margin: 1.4em 0 .4em; }
+  #stage p { margin: 0; padding: .18em 0; color: var(--stage-ink); cursor: pointer; transition: color .2s;
+             font: 500 var(--tp-size, 36px)/1.6 var(--font); }
   #stage p.done { color: var(--stage-done); }
-  #stage p.now { color: var(--stage-now); text-shadow: 0 0 24px color-mix(in srgb, var(--stage-now) 35%, transparent); }
+  #stage p.now { color: var(--stage-now); }  /* text stays a clean layer: no glow under the letters */
   .empty { color: var(--stage-ink); text-align: center; padding-top: 25vh; font-size: 20px; }
   .tpbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 14px; padding: 12px 16px;
-           background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); backdrop-filter: blur(14px); }
+           background: var(--glass); border: 1px solid var(--line); border-radius: var(--radius); }
   .tpbar .big { font-size: 18px; min-width: 56px; }
 
   /* ============ story ============ */
   .palette { position: sticky; top: 14px; max-height: calc(100vh - 28px); overflow: auto; }
-  .pal-h { font-size: 13px; margin: 16px 0 7px; color: var(--muted); font-weight: 650; }
+  .pal-h { font-size: 13px; margin: 16px 0 7px; color: var(--muted); font-weight: 500; }
   .pal-btns { display: flex; flex-wrap: wrap; gap: 6px; }
   .pal-btns button { border: 1px solid var(--line); background: var(--field); color: var(--ink); border-radius: 999px;
-                     padding: 4px 12px; font: inherit; font-size: 14px; cursor: pointer; transition: all .15s; }
-  .pal-btns button:hover { border-color: var(--accent); box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 30%, transparent); }
-  .pal-btns button.style { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+                     padding: 4px 12px; font: inherit; font-size: 14px; cursor: pointer; transition: border-color var(--t); }
+  .pal-btns button:hover { border-color: var(--rim); }
+  .pal-btns button.style { border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
   .pal-btns button.char { background: var(--panel-2); }
-  .pal-btns button.add { border-style: dashed; color: color-mix(in srgb, var(--accent) 80%, var(--ink)); }
+  .pal-btns button.add { border-style: dashed; color: var(--ink); }
   .cast { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; margin-top: 12px; }
   .cast .who { display: flex; gap: 8px; align-items: center; border: 1px solid var(--line); border-radius: 14px;
                padding: 7px 10px; background: var(--field); }
-  .cast .who b { min-width: 70px; } .cast .who select { flex: 1; min-width: 0; }
+  .cast .who b { min-width: 70px; font-weight: 500; } .cast .who select { flex: 1; min-width: 0; }
   .pick-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
-  .pick-head h2 { margin: 0; font-size: 18px; }
+  .pick-head h2 { margin: 0; font-size: 19px; }
   #pickQ { width: 100%; font-size: 17px; }
   .pick-list { max-height: 55vh; overflow: auto; margin: 10px 0; display: flex; flex-direction: column; gap: 4px; }
   .pick-item { display: flex; align-items: center; gap: 10px; padding: 9px 11px; border-radius: 12px; cursor: pointer;
                border: 1px solid transparent; }
-  .pick-item:hover, .pick-item.sel { background: var(--panel-2); border-color: var(--line); }
+  .pick-item:hover, .pick-item.sel { background: var(--panel-2); border-color: var(--line-strong); }
+  .pick-item.sel { border-inline-start: 3px solid var(--rim); }
   .pick-item .nm { flex: 1; } .pick-item .nm small { color: var(--muted); display: block; font-size: 13px; }
   .pick-item .in-story { font-size: 12px; color: var(--ok); }
-  .pick-item.new .nm { color: color-mix(in srgb, var(--accent) 80%, var(--ink)); }
+  .pick-item.new .nm { color: var(--ink); }
 
   /* ============ settings ============ */
   .subnav { position: sticky; top: 10px; z-index: 5; margin-bottom: 16px; }
-  .subnav .chips { display: inline-flex; padding: 6px; border-radius: 999px; background: color-mix(in srgb, var(--bg) 80%, transparent);
-                   border: 1px solid var(--line); backdrop-filter: blur(16px); box-shadow: var(--shadow); max-width: 100%; overflow-x: auto; flex-wrap: nowrap; }
+  .subnav .chips { display: inline-flex; padding: 6px; border-radius: 999px; background: color-mix(in srgb, var(--bg) 88%, transparent);
+                   border: 1px solid var(--line); backdrop-filter: blur(12px); box-shadow: var(--shadow); max-width: 100%; overflow-x: auto; flex-wrap: nowrap; }
   .subnav .chip { white-space: nowrap; }
   #settings .card { scroll-margin-top: 76px; }
   .hw { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   .hw span { background: var(--field); border: 1px solid var(--line); border-radius: 999px; padding: 5px 13px; font-size: 14px; }
-  .hw b { color: color-mix(in srgb, var(--accent) 75%, var(--ink)); }
+  .hw b { color: var(--ink); font-weight: 500; }
   .mrow { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px;
           margin-bottom: 7px; background: var(--field); flex-wrap: wrap; }
-  .mrow.active { border-color: color-mix(in srgb, var(--accent) 70%, var(--line));
-                 box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); }
-  .mrow.off { opacity: .55; }
+  .mrow.active { border-color: var(--rim); box-shadow: inset 3px 0 0 var(--rim); }
+  .mrow.off { border-style: dashed; color: var(--muted); } .mrow.off b { color: var(--muted); }
   .mrow .mn { flex: 1; min-width: 200px; } .mrow .mn small { display: block; color: var(--muted); font-size: 13px; }
   .setting { padding: 16px 0; border-top: 1px solid var(--line); }
   .setting:first-of-type { border-top: 0; }
   .setting-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
-  .setting-head b { font-size: 16px; }
+  .setting-head b { font-size: 16px; font-weight: 500; }
   .path { flex: 1; min-width: 240px; direction: ltr; text-align: left; font-family: ui-monospace, Menlo, Consolas, monospace;
           font-size: 13px; padding: 10px 12px; border-radius: 12px; background: var(--field); border: 1px solid var(--line);
           overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -324,14 +400,14 @@
   input[type=color] { width: 40px; height: 34px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); padding: 3px; }
   .setgrid { display: grid; grid-template-columns: 170px 1fr; gap: 14px 16px; align-items: center; margin-top: 14px; }
   @media (max-width: 640px) { .setgrid { grid-template-columns: 1fr; } }
-  .preview-tp { background: var(--stage); border-radius: var(--radius); padding: 14px 20px; font: 650 22px/1.6 var(--font); }
+  .preview-tp { background: var(--stage); border-radius: var(--radius); padding: 14px 20px; font: 500 22px/1.6 var(--font); }
   .preview-tp .a { color: var(--stage-done); } .preview-tp .b { color: var(--stage-now); } .preview-tp .c { color: var(--stage-ink); }
   .reply { background: var(--field); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin-top: 12px; }
   .fish-only, .fish-hint { display: none; }
   body.has-fish .fish-only { display: inline-flex; gap: 6px; align-items: center; }
   .eng-pick { display: inline-flex; gap: 6px; align-items: center; }
   .char .eng { display: block; margin-top: 8px; font-size: 12px; color: var(--muted); }
-  .char .eng select { display: block; width: 100%; margin-top: 3px; padding: 4px 8px; font-size: 13px; }
+  .char .eng select { display: block; width: 100%; margin-top: 3px; padding-block: 4px; font-size: 13px; }
   body.has-fish.fish-on .fish-hint { display: block; margin-top: 8px; }
   details summary { cursor: pointer; color: var(--muted); font-size: 14px; margin-top: 12px; }
   .sfx-take { border: 1px solid var(--line); border-radius: 16px; padding: 12px; background: var(--field); margin-top: 10px; }
@@ -340,103 +416,109 @@
   .snd-list { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; max-height: 520px; overflow: auto; }
   .snd { display: grid; grid-template-columns: auto auto 1fr auto; gap: 10px; align-items: center; border: 1px solid var(--line);
          border-radius: 14px; padding: 8px 12px; background: var(--field); }
-  .snd .nm b { display: block; } .snd .nm small { color: var(--muted); font-size: 12px; display: block; direction: ltr; text-align: right;
+  .snd .nm b { display: block; font-weight: 500; } .snd .nm small { color: var(--muted); font-size: 12px; display: block; direction: ltr; text-align: right;
          white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 420px; }
-  .snd .star { background: none; border: 0; font-size: 20px; cursor: pointer; color: var(--muted); }
-  .snd .star.on { color: #ffd25e; }
-  .play-btn { width: 34px; height: 34px; border-radius: 50%; border: 0; cursor: pointer; color: #fff; background: var(--grad); font-size: 14px; }
+  .snd .star { background: none; border: 0; font-size: 20px; cursor: pointer; color: var(--off); }
+  .snd .star.on { color: var(--accent); }
+  .play-btn { width: 34px; height: 34px; border-radius: 50%; cursor: pointer; color: #fff; font-size: 14px; border: 1px solid var(--rim-neutral);
+              background: radial-gradient(circle at 50% 18%, rgba(255, 255, 255, .35), rgba(255, 255, 255, 0) 40%), var(--glass-body); }
+  .play-btn:hover { border-color: var(--accent2); }
   .sfx-prompt { direction: ltr; text-align: left; font-family: ui-monospace, Menlo, monospace; font-size: 14px; min-height: 52px; }
   .eng-card { border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; background: var(--field); margin-top: 10px; }
   .eng-card .row { margin-top: 8px; }
   canvas#edWave { width: 100%; height: 110px; background: var(--stage); border-radius: 12px; display: block; margin-top: 8px; }
   .ed-grid { display: grid; grid-template-columns: 120px 1fr 64px; gap: 8px 10px; align-items: center; margin-top: 12px; }
   .ed-grid input[type=range] { width: 100%; }
-  /* ============ light & glass ============ */
-  .stage-fx { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
-  .stage-fx .beam { position: absolute; top: -20vh; width: 34vw; height: 120vh; filter: blur(30px); opacity: .55; mix-blend-mode: screen;
-                    transform-origin: top center; animation: sway 14s ease-in-out infinite alternate; }
-  .stage-fx .beam.b1 { left: 4vw; background: linear-gradient(180deg, rgba(90, 140, 255, .55), transparent 70%);
-                       clip-path: polygon(44% 0, 56% 0, 100% 100%, 0 100%); transform: rotate(-18deg); }
-  .stage-fx .beam.b2 { right: 6vw; background: linear-gradient(180deg, rgba(170, 110, 255, .45), transparent 70%);
-                       clip-path: polygon(45% 0, 55% 0, 100% 100%, 0 100%); transform: rotate(16deg); animation-delay: -6s; }
-  .stage-fx .beam.b3 { left: 38vw; width: 22vw; background: linear-gradient(180deg, rgba(255, 170, 80, .30), transparent 60%);
-                       clip-path: polygon(46% 0, 54% 0, 100% 100%, 0 100%); transform: rotate(4deg); animation-duration: 18s; }
-  @keyframes sway { from { rotate: -3deg; } to { rotate: 3deg; } }
-  .stage-fx .floor { position: absolute; left: -10%; right: -10%; bottom: -8vh; height: 34vh;
-                     background: radial-gradient(60% 60% at 50% 100%, rgba(70, 120, 255, .35), transparent 70%),
-                                 repeating-linear-gradient(90deg, rgba(110, 160, 255, .10) 0 1px, transparent 1px 80px);
-                     transform: perspective(500px) rotateX(62deg); transform-origin: bottom; opacity: .8; }
-  .stage-fx .dust { position: absolute; inset: 0; opacity: .5;
-                    background-image: radial-gradient(1.5px 1.5px at 12% 22%, #9cc0ff, transparent), radial-gradient(1px 1px at 28% 68%, #c9b5ff, transparent),
-                      radial-gradient(1.5px 1.5px at 46% 12%, #fff, transparent), radial-gradient(1px 1px at 63% 44%, #9cc0ff, transparent),
-                      radial-gradient(2px 2px at 78% 76%, #ffcf8a, transparent), radial-gradient(1px 1px at 88% 28%, #fff, transparent),
-                      radial-gradient(1.5px 1.5px at 6% 84%, #c9b5ff, transparent), radial-gradient(1px 1px at 54% 90%, #9cc0ff, transparent);
-                    animation: drift 40s linear infinite; }
-  @keyframes drift { from { transform: translateY(0); } to { transform: translateY(-40px); } }
-  :root[data-theme="light"] .stage-fx { opacity: .35; }
-  @media (prefers-reduced-motion: reduce) { .stage-fx * { animation: none !important; } }
 
-  /* glass surfaces: translucent body, blurred backdrop, specular top light, gradient light rim */
-  .card, nav.tabs button, .btn.sec, .icon-btn, .studio .blk, .wp .transport, .drop, .snd, .sfx-take, .eng-card, .char, .mrow, .cast .who {
-    position: relative; isolation: isolate; }
-  .card { background: linear-gradient(165deg, rgba(40, 60, 140, .30), rgba(10, 16, 48, .42) 55%, rgba(14, 20, 60, .5));
-          backdrop-filter: blur(22px) saturate(150%); -webkit-backdrop-filter: blur(22px) saturate(150%); border-color: transparent; }
-  .card::before, nav.tabs button::before, .btn.sec::before, .icon-btn::before, .wp .transport::before {
-    content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none; z-index: 1;
-    background: linear-gradient(145deg, rgba(150, 190, 255, .95), rgba(110, 150, 255, .18) 28%, rgba(150, 110, 255, .10) 60%, rgba(120, 170, 255, .75));
-    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
-    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
-  .card::after { inset: 0; height: auto; border-radius: inherit; z-index: 0;
-                 background: radial-gradient(420px circle at var(--mx, 50%) var(--my, -40%), rgba(120, 170, 255, .14), transparent 60%),
-                             linear-gradient(180deg, rgba(255, 255, 255, .07), transparent 22%); }
-  .card > * { position: relative; z-index: 2; }
-  .card > h2.step { position: absolute; z-index: 3; }
-  nav.tabs button { background: linear-gradient(180deg, rgba(70, 100, 200, .30), rgba(14, 22, 64, .55)); border-color: transparent;
-                    backdrop-filter: blur(16px) saturate(150%); -webkit-backdrop-filter: blur(16px) saturate(150%); overflow: hidden; }
-  nav.tabs button::after { content: ""; position: absolute; inset: 0 0 52% 0; border-radius: 16px 16px 40% 40% / 16px 16px 20px 20px;
-                           background: linear-gradient(180deg, rgba(255, 255, 255, .16), rgba(255, 255, 255, 0)); pointer-events: none; }
-  nav.tabs button.on::before { background: linear-gradient(145deg, #ffe2a8, rgba(255, 180, 80, .4) 35%, rgba(255, 140, 50, .3) 65%, #ffcf7a); }
-  nav.tabs button.on { box-shadow: 0 0 34px color-mix(in srgb, var(--accent) 60%, transparent), 0 14px 30px rgba(255, 140, 40, .25),
-                                   inset 0 -12px 24px rgba(255, 170, 60, .25); }
-  .btn.sec { background: linear-gradient(180deg, rgba(90, 120, 230, .26), rgba(20, 30, 90, .45)); border-color: transparent;
-             backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
-  .btn.sec::after, .btn:not(.sec)::after { content: ""; position: absolute; inset: 1px 1px 50% 1px; border-radius: inherit; pointer-events: none;
-                                            background: linear-gradient(180deg, rgba(255, 255, 255, .22), rgba(255, 255, 255, 0)); }
-  .btn { position: relative; overflow: hidden; }
-  .btn:not(.sec) { box-shadow: 0 0 24px color-mix(in srgb, var(--accent) 55%, transparent), 0 6px 18px rgba(255, 120, 30, .3),
-                               inset 0 -3px 8px rgba(160, 60, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .6); }
-  .btn:not(.sec):hover:not(:disabled) { box-shadow: 0 0 34px color-mix(in srgb, var(--accent) 75%, transparent), 0 8px 22px rgba(255, 120, 30, .4),
-                                                    inset 0 -3px 8px rgba(160, 60, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .6); }
-  .btn:not(.sec)::before { content: ""; position: absolute; top: 0; bottom: 0; width: 40%; left: -60%; pointer-events: none;
-                           background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .45), transparent); transform: skewX(-20deg); }
-  .btn:not(.sec):hover::before { animation: shine .8s ease; }
-  @keyframes shine { to { left: 130%; } }
-  .icon-btn { background: linear-gradient(180deg, rgba(80, 110, 220, .28), rgba(14, 22, 64, .55)); border-color: transparent; }
-  .studio .blk, .snd, .sfx-take, .eng-card, .char, .mrow, .cast .who {
-    background: linear-gradient(180deg, rgba(60, 90, 190, .16), rgba(8, 14, 44, .45)); border-color: rgba(120, 160, 255, .22);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06); }
-  textarea, input[type=text], input[type=number], input[type=search], input[type=password], select {
-    background: rgba(5, 10, 34, .62); border-color: rgba(120, 160, 255, .26); box-shadow: inset 0 2px 10px rgba(0, 0, 0, .35); }
-  .wp .transport { background: linear-gradient(180deg, rgba(60, 90, 190, .25), rgba(8, 12, 40, .7)); border-color: transparent; }
-  .wp .tbtn.play { box-shadow: 0 0 0 3px rgba(255, 200, 110, .35), 0 0 30px color-mix(in srgb, var(--accent) 80%, transparent),
-                               inset 0 -4px 10px rgba(160, 60, 0, .4), inset 0 2px 0 rgba(255, 255, 255, .6); }
-  :root[data-theme="light"] .card { background: linear-gradient(165deg, rgba(255, 255, 255, .75), rgba(235, 240, 255, .6)); }
-  :root[data-theme="light"] nav.tabs button, :root[data-theme="light"] .btn.sec, :root[data-theme="light"] .icon-btn,
-  :root[data-theme="light"] .studio .blk { background: linear-gradient(180deg, rgba(255, 255, 255, .9), rgba(230, 236, 255, .7)); }
-  :root[data-theme="light"] textarea, :root[data-theme="light"] input[type=text], :root[data-theme="light"] select { background: #fff; box-shadow: none; }
+  /* ============ subtitles for films ============ */
+  .subs-video { width: 100%; border-radius: 16px; background: #000; display: block; max-height: 52vh; border: 1px solid var(--line); }
+  .subs-video::cue { background: rgba(10, 10, 10, .78); color: #F2F2EC; font-family: var(--font); font-size: 1.05em; line-height: 1.45; }
+  .subs-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+  .subs-toolbar .fld { display: flex; flex-direction: column; gap: 4px; }
+  .subs-toolbar select { min-width: 150px; }
+  .cue-list { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; max-height: 64vh; overflow: auto; padding-inline-end: 4px; }
+  .cue { display: grid; grid-template-columns: 34px 118px 1fr auto; gap: 10px; align-items: start; padding: 8px 10px;
+         border: 1px solid var(--line); border-radius: 14px; background: var(--field); transition: border-color var(--t); }
+  .cue.now { border-color: var(--rim); box-shadow: inset 3px 0 0 var(--rim); }
+  .cue .n { color: var(--muted); font-size: 13px; padding-top: 8px; text-align: center; font-variant-numeric: tabular-nums; }
+  .cue .tc { display: flex; flex-direction: column; gap: 4px; direction: ltr; }
+  .cue .tc input { width: 100%; padding: 4px 8px; font: 13px ui-monospace, Menlo, Consolas, monospace; text-align: center; }
+  .cue textarea { min-height: 58px; margin: 0; font-size: 16px; line-height: 1.6; padding: 7px 10px; }
+  .cue .cue-acts { display: flex; flex-direction: column; gap: 4px; }
+  .cue .cue-acts button { width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--line-strong); background: var(--glass);
+                          color: var(--muted); cursor: pointer; display: grid; place-items: center; font-size: 14px; }
+  .cue .cue-acts button:hover { color: var(--ink); border-color: var(--rim); }
+  .cue .cue-acts button.del:hover { border-color: var(--err); color: var(--err); }
+  .cue .warn-len { grid-column: 3; color: var(--warn); font-size: 12px; }
+  .lang-pill { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line-strong); border-radius: 999px;
+               padding: 2px 10px; font-size: 13px; color: var(--muted); }
+  .lang-pill b { color: var(--ink); font-weight: 500; }
 
-  /* the studio art (from the app's design image) */
-  .studio-art { display: block; width: calc(100% + 40px); margin: -26px -20px -46px; position: relative; z-index: 0; pointer-events: none;
-                filter: drop-shadow(0 20px 30px rgba(40, 80, 255, .35)); animation: float 7s ease-in-out infinite alternate; }
-  @keyframes float { from { transform: translateY(0); } to { transform: translateY(-6px); } }
+  /* ============ online subtitles ============ */
+  .os-panel { margin-top: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--field); }
+  .os-list { display: grid; gap: 8px; margin-top: 10px; max-height: 340px; overflow: auto; }
+  .os-item { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; padding: 10px 12px;
+             border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+  .os-item b { font-weight: 500; }
+  .os-item .meta { grid-column: 1; display: flex; flex-wrap: wrap; gap: 6px 10px; color: var(--muted); font-size: 13px; }
+  .os-item .rel { grid-column: 1; color: var(--ink); font-size: 13px; direction: ltr; text-align: start; overflow-wrap: anywhere; }
+  .os-item .btn { grid-column: 2; grid-row: 1 / span 3; }
+  .os-tag { display: inline-flex; gap: 4px; align-items: center; padding: 1px 8px; border-radius: 99px; border: 1px solid var(--line); font-size: 12px; }
+  .os-tag.match { border-color: var(--accent2); color: var(--accent2); }
+  .os-tag.machine { border-color: var(--warn); color: var(--warn); }
+  .os-shift { display: inline-flex; gap: 6px; align-items: center; font-size: 14px; color: var(--muted); }
+
+  /* ============ nikud versions menu ============ */
+  .nk-tools { display: inline-flex; gap: 6px; align-items: center; }
+  .nk-menu { position: fixed; z-index: 60; min-width: 200px; max-width: 320px; max-height: min(420px, 70vh); overflow: auto; padding: 6px; border-radius: 16px;
+             background: var(--surface); border: 1px solid var(--line-strong); box-shadow: var(--shadow); }
+  .nk-menu .nk-head { padding: 6px 10px 8px; color: var(--muted); font-size: 13px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+  .nk-menu button { display: flex; width: 100%; gap: 10px; align-items: baseline; justify-content: space-between; padding: 8px 10px;
+                    border: 1px solid transparent; border-radius: 12px; background: none; color: var(--ink); cursor: pointer; text-align: start;
+                    font: 400 22px/1.7 var(--body); transition: border-color 140ms, background 140ms; }
+  .nk-menu button:hover, .nk-menu button:focus-visible { border-color: var(--accent); background: var(--field); outline: none; }
+  .nk-menu button .lex { font-size: 13px; color: var(--muted); }
+  .nk-menu button.cur::after { content: "✓ נוכחי"; font-size: 12px; color: var(--accent2); }
+  .nk-menu .nk-foot { padding: 6px 10px 2px; color: var(--muted); font-size: 12px; }
+
+  /* ============ dubbing ============ */
+  .spk-list { display: grid; gap: 10px; margin-top: 12px; }
+  .spk { display: grid; grid-template-columns: 46px minmax(120px, 1fr) minmax(150px, 1.2fr) auto; gap: 12px; align-items: center;
+         padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--field); }
+  .spk .av { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font: 500 17px var(--head);
+             color: var(--accent-ink); border: 1px solid rgba(255, 255, 255, .45); }
+  .spk input[type=text] { width: 100%; }
+  .spk small { display: block; color: var(--muted); font-size: 12px; margin-top: 3px; }
+  .spk .clone-row { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .dub-lines .cue { grid-template-columns: 34px 110px minmax(120px, 180px) 1fr auto; align-items: center; }
+  .dub-lines .cue textarea { grid-column: 1 / -1; grid-row: 2; width: 100%; min-height: 3.2em; }
+  .dub-lines .cue .cue-acts { grid-column: -2; grid-row: 1; }
+  .dub-lines .cue .tc { font: 13px ui-monospace, Menlo, Consolas, monospace; color: var(--muted); direction: ltr; text-align: center; }
+  .dub-lines .cue select { padding-block: 6px; font-size: 14px; }
+  .dub-result { display: grid; gap: 10px; margin-top: 12px; }
+  .dub-result video { width: 100%; border-radius: 16px; background: #000; border: 1px solid var(--line); max-height: 50vh; }
+
+  /* ============ light & stage art ============ */
+  .stage-fx { display: none; }  /* the old coloured light show is retired: Lemon Glass keeps the canvas calm */
+  .studio-art { display: block; width: calc(100% + 20px); margin: -10px -10px 6px; position: relative; z-index: 0; pointer-events: none;
+                filter: drop-shadow(0 18px 24px rgba(0,0,0,.5)); }  /* the picture has a transparent background */
+  :root[data-theme="light"] .studio-art { filter: drop-shadow(0 6px 10px rgba(0,0,0,.35)); }
   .studio .card { z-index: 1; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+  }
 </style>
 </head>
 <body>
-<div class="stage-fx" aria-hidden="true"><div class="beam b1"></div><div class="beam b2"></div><div class="beam b3"></div><div class="floor"></div><div class="dust"></div></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
+  <linearGradient id="lgGlass" gradientUnits="userSpaceOnUse" x1="2" y1="2" x2="22" y2="22">
+    <stop offset="0" stop-color="#FFFFFF"/><stop offset=".45" stop-color="#E4E6DF"/><stop offset="1" stop-color="#9A9D96"/></linearGradient>
+  <linearGradient id="lgLemon" gradientUnits="userSpaceOnUse" x1="2" y1="2" x2="22" y2="22">
+    <stop offset="0" stop-color="#FBFFD0"/><stop offset=".4" stop-color="#E8F64A"/><stop offset="1" stop-color="#A9B532"/></linearGradient>
+</defs></svg>
 <header>
   <svg class="wave-deco" viewBox="0 0 380 120" aria-hidden="true">
-    <defs><linearGradient id="wd" x1="0" x2="1"><stop offset="0" stop-color="#38bdf8" stop-opacity="0"/><stop offset=".5" stop-color="#6d7cff"/><stop offset="1" stop-color="#c06bff"/></linearGradient></defs>
+    <defs><linearGradient id="wd" x1="0" x2="1"><stop offset="0" stop-color="#E8F64A" stop-opacity="0"/><stop offset=".5" stop-color="#E8F64A"/><stop offset="1" stop-color="#9BE84A"/></linearGradient></defs>
     <g fill="none" stroke="url(#wd)" stroke-width="1.2" opacity=".9">
       <path d="M0 80 C60 30 110 110 170 60 S280 10 380 40"/><path d="M0 86 C60 40 115 112 175 66 S285 18 380 48"/>
       <path d="M0 92 C62 50 120 114 180 72 S290 26 380 56"/><path d="M0 98 C64 60 125 116 185 78 S295 34 380 64"/>
@@ -444,7 +526,7 @@
   </svg>
   <div class="brand">
     <img class="logo-img" id="logoImg" alt="" src="/assets/logo.png" onload="this.classList.add('on')" onerror="this.remove()">
-    <h1><svg class="mark" viewBox="0 0 54 40" aria-hidden="true"><defs><linearGradient id="mk" x1="0" x2="1"><stop offset="0" stop-color="#ffcf6b"/><stop offset="1" stop-color="#ff8a2f"/></linearGradient></defs>
+    <h1><svg class="mark" viewBox="0 0 54 40" aria-hidden="true"><defs><linearGradient id="mk" x1="0" x2="1"><stop offset="0" stop-color="#E8F64A"/><stop offset="1" stop-color="#9BE84A"/></linearGradient></defs>
       <g stroke="url(#mk)" stroke-width="3.2" stroke-linecap="round"><path d="M4 18v4M10 13v14M16 8v24M22 15v10M28 4v32M34 11v18M40 16v8M46 13v14M52 18v4"/></g></svg>קול־סטודיו</h1>
     <p class="sub">ניקוד, הקראה, דמויות, אפקטים ותמלול בעברית — הכל רץ על המחשב שלך</p>
   </div>
@@ -460,6 +542,8 @@
   <button data-tab="chars"><i data-icon="users"></i>דמויות</button>
   <button data-tab="sfx"><i data-icon="grid"></i>אפקטים</button>
   <button data-tab="asr"><i data-icon="lines"></i>תמלול</button>
+  <button data-tab="subs"><i data-icon="captions"></i>כתוביות</button>
+  <button data-tab="dub"><i data-icon="mic"></i>דיבוב</button>
 </div></nav>
 <main>
 
@@ -467,7 +551,7 @@
 <section id="speak" class="on">
  <div class="speak-grid">
   <aside class="studio">
-    <img class="studio-art" src="/assets/studio-art.png" alt="" onerror="this.remove()">
+    <img class="studio-art" src="/assets/studio-art.svg" alt="">
     <div class="card">
       <h2><i data-icon="lines"></i> סטודיו קול</h2>
       <div class="blk">
@@ -779,6 +863,138 @@
   </div>
 </section>
 
+<!-- ================= כתוביות לסרטים ================= -->
+<section id="subs">
+  <div class="subs-grid">
+    <div>
+      <div class="card">
+        <h2 class="step">1. הסרט</h2>
+        <label class="drop" id="subsDrop"><i data-icon="film"></i>
+          <span>גרור לכאן סרט או הקלטה, או לחץ לבחירה</span>
+          <span class="hint">MP4, MOV, MKV, MP3, WAV… הקובץ נשאר על המחשב</span>
+          <span class="fname" id="subsFname"></span>
+          <input type="file" id="subsFile" accept="video/*,audio/*,.mkv"></label>
+        <video id="subsVideo" class="subs-video" controls playsinline style="display:none;margin-top:12px"></video>
+        <div class="row">
+          <span class="hint">יש כבר כתוביות לסרט? זה חוסך את התמלול.</span><span class="spacer"></span>
+          <button class="btn sec small" id="osOpen"><i data-icon="search"></i>חפש כתוביות ברשת</button>
+          <label class="btn sec small" style="cursor:pointer"><i data-icon="upload"></i>טען SRT מהמחשב
+            <input type="file" id="subsImport" accept=".srt,.vtt,text/vtt" hidden></label>
+        </div>
+        <div class="os-panel" id="osPanel" style="display:none">
+          <div class="row" id="osKeyRow" style="display:none">
+            <span class="hint">החיפוש עובר דרך OpenSubtitles ודורש מפתח API חינמי שלך (נרשמים באתר, ואז "API consumers").
+              <a id="osSite" target="_blank" rel="noopener">לקבלת מפתח</a></span>
+            <input type="password" id="osKey" placeholder="מפתח API" autocomplete="off" style="max-width:260px">
+            <button class="btn small" id="osKeySave">שמור</button>
+          </div>
+          <div class="row">
+            <input type="text" id="osQuery" placeholder="שם הסרט, למשל: Inception 2010" style="flex:1;min-width:180px">
+            <label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" id="osEn"> גם באנגלית</label>
+            <button class="btn small" id="osGo"><i data-icon="search"></i>חפש</button>
+          </div>
+          <div class="hint">נשלחים שם הסרט ו"טביעת אצבע" של הקובץ (לא הקובץ עצמו), כדי למצוא כתוביות שמתוזמנות בדיוק לעותק שלך.</div>
+          <span class="status" id="osStatus"></span>
+          <div class="os-list" id="osList"></div>
+        </div>
+      </div>
+      <div class="card">
+        <h2 class="step">2. שפות</h2>
+        <div class="subs-toolbar">
+          <div class="fld"><label for="subsSrc">שפת הדיבור בסרט</label><select id="subsSrc"></select></div>
+          <div class="fld"><label for="subsDst">שפת הכתוביות</label><select id="subsDst"></select></div>
+          <div class="fld"><label for="subsMax">תווים בשורה</label>
+            <select id="subsMax"><option value="32">32 · צר</option><option value="42" selected>42 · רגיל</option><option value="50">50 · רחב</option></select></div>
+        </div>
+        <div class="hint" id="subsInfo" style="margin-top:10px"></div>
+        <div class="row" id="subsMultiRow" style="display:none">
+          <span class="hint">לשפות שאינן עברית צריך את מודל Whisper הרב־לשוני (1.6GB, חד־פעמי).</span>
+          <button class="btn sec small" id="subsMultiDl"><i data-icon="download"></i>הורד את המודל</button></div>
+        <div class="row"><button class="btn" id="subsGo" disabled><i data-icon="captions"></i>צור כתוביות</button>
+          <progress id="subsProg" max="1" value="0" style="display:none"></progress>
+          <span class="status" id="subsStatus"></span></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2 class="step">3. עריכה ושמירה</h2>
+      <div class="row" style="margin-top:0">
+        <span class="lang-pill" id="subsLangPill" style="display:none">שפה: <b id="subsLangName"></b></span>
+        <span class="hint" id="subsCount"></span><span class="spacer"></span>
+        <label class="os-shift" title="מזיז את כל הכתוביות קדימה (+) או אחורה (−), כשהן לא מסונכרנות עם הסרט">הזז
+          <input type="number" id="subsShift" value="0" step="0.1" style="width:76px;padding-block:6px" aria-label="הזזה בשניות"> שנ׳
+          <button class="btn sec small" id="subsShiftGo" disabled>החל</button></label>
+        <span class="nk-tools" id="subsNkTools" style="display:none">
+          <button class="btn sec small" id="subsNikud" title="מוסיף ניקוד לכל הכתוביות. אחר כך לוחצים על מילה בכפתור הימני כדי לראות עוד גרסאות ניקוד">נקד</button>
+          <select id="subsNkSrc" aria-label="מקור הניקוד" style="width:auto;padding-block:6px;font-size:14px">
+            <option value="local">ניקוד מקומי</option><option value="dicta">Dicta (ברשת)</option></select></span>
+        <button class="btn sec small" id="subsTranslate" disabled>תרגם ל…</button>
+        <select id="subsTrDst" style="width:auto;padding-block:6px;font-size:14px"></select>
+      </div>
+      <div class="hint" id="subsNkHint" style="display:none;margin-top:6px"></div>
+      <div class="cue-list" id="cueList"><div class="hint" style="padding:30px 0;text-align:center">הכתוביות יופיעו כאן. לוחצים על כתובית כדי לקפוץ לרגע הזה בסרט, ועורכים את הטקסט או הזמנים ישירות.</div></div>
+      <div class="row">
+        <button class="btn" id="subsSaveSrt" disabled><i data-icon="download"></i>שמור SRT</button>
+        <button class="btn sec" id="subsSaveVtt" disabled>שמור VTT</button>
+        <label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" id="subsRtl" checked> תיקון כיווּן לעברית/ערבית</label>
+        <span class="spacer"></span>
+        <button class="btn sec small" id="subsToDub" disabled><i data-icon="mic"></i>לדיבוב הסרט</button>
+        <button class="btn sec small" id="subsOpen" style="display:none">פתח את התיקייה</button>
+      </div>
+      <div class="status" id="subsSaveStatus"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= דיבוב ================= -->
+<section id="dub">
+  <div class="card">
+    <h2 class="step">1. הסרט והכתוביות</h2>
+    <div class="sub" id="dubSrc">הדיבוב מתחיל מהכתוביות: צור אותן קודם בעמוד <b>כתוביות</b> (ואפשר לנקד ולתקן שם), ואז לחץ שם "לדיבוב הסרט".</div>
+    <div class="row" id="dubToolsRow" style="display:none">
+      <span class="hint" id="dubToolsHint"></span>
+      <button class="btn sec small" id="dubInstall"><i data-icon="download"></i>התקן את כלי הדיבוב</button></div>
+    <div class="row">
+      <label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" id="dubSeparate" checked> הוצא את הקולות המקוריים והשאר מוזיקה ואפקטים</label>
+      <label>מספר דוברים <select id="dubCount" style="width:auto"><option value="0">זיהוי אוטומטי</option>
+        <option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>8</option></select></label>
+    </div>
+    <div class="row"><button class="btn" id="dubAnalyze" disabled><i data-icon="users"></i>נתח את הדוברים</button>
+      <progress id="dubProg" max="1" value="0" style="display:none"></progress><span class="status" id="dubStatus"></span></div>
+  </div>
+
+  <div class="card" id="dubCastCard" style="display:none">
+    <h2 class="step">2. השחקנים</h2>
+    <div class="sub">לכל דובר בוחרים קול. ▶ משמיע את הקול שלו מהסרט. שכפול הקול מהסרט מותר רק בהסכמת השחקן או עם זכויות על הסרט.</div>
+    <div class="spk-list" id="dubCast"></div>
+  </div>
+
+  <div class="card" id="dubLinesCard" style="display:none">
+    <h2 class="step">3. השורות</h2>
+    <div class="row" style="margin-top:0">
+      <span class="hint">אפשר לתקן מי אומר כל שורה ולערוך את הטקסט. הוראות בימוי בסוגריים, כמו בעמוד הסיפור: [לחישה], [צחוק], [עצב].</span>
+      <span class="spacer"></span>
+      <button class="btn sec small" id="dubDirections"><i data-icon="wand"></i>הוסף הוראות בימוי</button></div>
+    <div class="cue-list dub-lines" id="dubLines"></div>
+  </div>
+
+  <div class="card" id="dubGoCard" style="display:none">
+    <h2 class="step">4. דיבוב</h2>
+    <div class="row" style="margin-top:0">
+      <span class="eng-pick"><label for="dubEngine">מודל קול</label> <select id="dubEngine"><option value="auto">לפי הדמות</option><option value="blue">BlueV3 · מהיר</option><option value="qwen">QwenTTS-he · הכי ברור, איטי</option><option value="fish">Fish S2-Pro · רגשות, איטי</option></select></span>
+      <label>הקולות המקוריים <select id="dubBed" style="width:auto">
+        <option value="separated">מוחלפים לגמרי</option><option value="original">נשארים חלשים מתחת</option></select></label>
+      <label id="dubDbWrap" style="display:none">עוצמת המקור <input type="range" id="dubDb" min="-40" max="-6" step="1" value="-16" style="width:140px"> <b id="dubDbVal">-16dB</b></label>
+    </div>
+    <div class="row"><button class="btn" id="dubGo"><i data-icon="mic"></i>דבב את הסרט</button>
+      <progress id="dubGoProg" max="1" value="0" style="display:none"></progress><span class="status" id="dubGoStatus"></span></div>
+    <div class="dub-result" id="dubResult" style="display:none">
+      <video id="dubVideo" controls playsinline style="display:none"></video>
+      <audio id="dubAudio" controls style="display:none"></audio>
+      <div class="row"><button class="btn sec small" id="dubOpen">פתח את התיקייה</button><span class="hint" id="dubFiles"></span></div>
+    </div>
+  </div>
+</section>
+
 <!-- ================= הגדרות ================= -->
 <section id="settings">
   <div class="subnav"><div class="chips" id="setNav">
@@ -1053,6 +1269,7 @@ const ICONS = {
   grid: '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',
   settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
   external: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   upload: '<path d="M12 13v8"/><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="m8 17 4-4 4 4"/>',
   folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
   play: '<polygon points="6 3 20 12 6 21 6 3"/>',
@@ -1067,9 +1284,13 @@ const ICONS = {
   cpu: '<rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/>',
   left: '<path d="m15 18-6-6 6-6"/>', right: '<path d="m9 18 6-6-6-6"/>',
   bookmark: '<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>',
+  mic: '<rect width="6" height="12" x="9" y="2" rx="3"/><path d="M19 10v1a7 7 0 0 1-14 0v-1"/><path d="M12 18v4"/><path d="M8 22h8"/>',
+  captions: '<rect width="18" height="14" x="3" y="5" rx="2"/><path d="M7 15h4"/><path d="M15 15h2"/><path d="M7 11h2"/><path d="M13 11h4"/>',
+  film: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18"/><path d="M3 7.5h4"/><path d="M3 12h18"/><path d="M3 16.5h4"/><path d="M17 3v18"/><path d="M17 7.5h4"/><path d="M17 16.5h4"/>',
   wand: '<path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72"/><path d="m14 7 3 3"/><path d="M5 6v4"/><path d="M19 14v4"/><path d="M10 2v2"/><path d="M7 8H3"/><path d="M21 16h-4"/><path d="M11 3H9"/>',
 };
-const icon = (name, fill = false) => `<svg class="i${fill ? " fill" : ""}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ""}</svg>`;
+const icon = (name, fill = false) => fill ? `<svg class="i fill" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ""}</svg>`
+  : `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><g class="body">${ICONS[name] || ""}</g><g class="rim">${ICONS[name] || ""}</g></svg>`;
 function renderIcons(root = document) {
   root.querySelectorAll("i[data-icon]").forEach(i => { i.outerHTML = icon(i.dataset.icon, i.classList.contains("fill") || i.dataset.icon === "play" || i.dataset.icon === "pause"); });
 }
@@ -1103,11 +1324,12 @@ function wavePlayer(audio) {
     g.clearRect(0, 0, w, h);
     const prog = audio.duration ? audio.currentTime / audio.duration : 0;
     const grad = g.createLinearGradient(0, 0, w, 0);
-    grad.addColorStop(0, "#38bdf8"); grad.addColorStop(.5, "#6d7cff"); grad.addColorStop(1, "#c06bff");
+    const cs = getComputedStyle(document.documentElement);
+    grad.addColorStop(0, cs.getPropertyValue("--accent2").trim() || "#9BE84A"); grad.addColorStop(1, cs.getPropertyValue("--accent").trim() || "#E8F64A");
     for (let i = 0; i < n; i++) {
       const v = peaks ? peaks[Math.floor(i / n * peaks.length)] : .08 + .06 * Math.sin(i / 3);
       const bh = Math.max(3, v * h * .92), x = w - (i + 1) * 6;  // right to left, like the text
-      g.fillStyle = (i / n) <= prog ? grad : "rgba(140,160,220,.28)";
+      g.fillStyle = (i / n) <= prog ? grad : "rgba(184,186,179,.26)";
       g.fillRect(x, (h - bh) / 2, 3, bh);
     }
   };
@@ -1156,10 +1378,9 @@ const FONTS = {
   raanana: '"Raanana", "Arial Hebrew", sans-serif', peninim: '"New Peninim MT", "Times New Roman", serif',
   times: '"Times New Roman", "David", serif',
 };
-const PALETTES = [["#ffb547", "#ff7a2f"], ["#5b8cff", "#8b5cff"], ["#38bdf8", "#6d7cff"], ["#ff4fa3", "#ff8a3d"],
-                  ["#10b981", "#84cc16"], ["#c084fc", "#f472b6"]];
-const THEME_DEFAULT = { design: 2, mode: "dark", accent: "#ffb547", accent2: "#ff7a2f", tp_bg: "#070b1f", tp_ink: "#8e9ac8",
-                        tp_now: "#ffc35c", font: "rubik", radius: 20, text_size: 19 };
+const PALETTES = [["#E8F64A", "#9BE84A"]];  // Lemon Glass: lemon leads, lime marks "on"; amber and red-orange are kept for warnings and errors
+const THEME_DEFAULT = { design: 3, mode: "dark", accent: "#E8F64A", accent2: "#9BE84A", tp_bg: "#0b0c0c", tp_ink: "#B8BAB3",
+                        tp_now: "#E8F64A", font: "rubik", radius: 18, text_size: 18 };
 let theme = { ...THEME_DEFAULT };
 
 function applyTheme(t) {
@@ -1258,7 +1479,7 @@ function modelRow(m) {
       const names = { stopped: "מותקן · לא טעון", loading: "טוען…", ready: "מוכן ✓", busy: "עובד…", error: "שגיאה" };
       row.append(el("span", "badge" + (st.status === "ready" ? " ok" : st.status === "error" ? " warn" : ""), names[st.status] || "מותקן"));
       if (st.status === "stopped" || st.status === "error") { const b = el("button", "btn sec small", "טען עכשיו"); b.onclick = startFish; row.append(b); }
-      const rm = el("button", "btn sec small", "הסר");
+      const rm = el("button", "btn sec small danger", "הסר");
       rm.onclick = async () => {
         if (!confirm("להסיר את מנוע Fish? זה מוחק כ־13GB מהמחשב. אפשר להתקין שוב בכל זמן.")) return;
         await fetch("/api/engines/fish", { method: "DELETE" }); await loadEngines(); loadSystem();
@@ -1286,7 +1507,7 @@ function modelRow(m) {
       row.append(el("span", "badge" + (st.status === "ready" ? " ok" : st.status === "error" ? " warn" : ""), names[st.status] || "מותקן"));
       if (st.status === "stopped" || st.status === "error") row.append(loadButton("/api/engines/qwen/start", () => ENGINES?.qwen, "QwenTTS-he"));
       if (st.status === "error" && st.error) row.title = st.error;
-      const rm = el("button", "btn sec small", "הסר");
+      const rm = el("button", "btn sec small danger", "הסר");
       rm.onclick = async () => {
         if (!confirm(`להסיר את QwenTTS-he? זה מוחק כ־${m.size} מהמחשב. אפשר להתקין שוב בכל זמן.`)) return;
         await fetch("/api/engines/qwen", { method: "DELETE" }); await loadEngines(); loadSystem(); loadChars();
@@ -1304,7 +1525,7 @@ function modelRow(m) {
       row.append(el("span", "badge" + (st.status === "ready" ? " ok" : st.status === "error" ? " warn" : ""), names[st.status] || "מותקן"));
       if (st.status === "stopped" || st.status === "error") row.append(loadButton(`/api/engines/sfx/${id}/start`, () => ENGINES?.sfx?.[id], m.name));
       if (st.status === "error" && st.error) row.title = st.error;
-      const rm = el("button", "btn sec small", "הסר");
+      const rm = el("button", "btn sec small danger", "הסר");
       rm.onclick = async () => {
         if (!confirm(`להסיר את ${m.name}? זה מוחק כ־${m.size} מהמחשב. הצלילים שיצרת נשארים.`)) return;
         await fetch(`/api/engines/sfx/${id}`, { method: "DELETE" }); await loadEngines(); loadSystem();
@@ -1343,7 +1564,7 @@ async function loadEngines() {
   try { ENGINES = await getJSON("/api/engines"); } catch { ENGINES = null; }
   const has = !!ENGINES?.fish?.installed;
   document.body.classList.toggle("has-fish", has);
-  for (const id of ["engine", "stEngine"]) {
+  for (const id of ["engine", "stEngine", "dubEngine"]) {
     for (const [eng, label] of Object.entries(VOICE_LABELS)) {
       if (eng === "blue") continue;
       const o = $(id).querySelector(`option[value="${eng}"]`), ok = !!ENGINES?.[eng]?.installed;
@@ -1566,7 +1787,7 @@ async function loadApis() {
     row.append(el("span", "badge ok", APIS.kinds[c.kind]), el("b", "", c.name),
       el("span", "hint", `${p.name} · ${c.model}${c.voice ? " · קול " + c.voice : ""} · ${KIND_HINT[c.kind]}`));
     const st = el("span", "status"), t = el("button", "btn sec small", "בדוק"), e = el("button", "btn sec small", "ערוך"),
-      d = el("button", "btn sec small", "מחק");
+      d = el("button", "btn sec small danger", "מחק");
     t.onclick = async () => { st.textContent = "בודק…"; st.className = "status";
       try { const j = await (await api("/api/apis/test", { data: JSON.stringify(c) })).json(); st.textContent = j.message; st.className = "status ok"; }
       catch (ex) { st.textContent = ex.message; st.className = "status err"; } };
@@ -1695,7 +1916,8 @@ $("updCheck").onclick = () => checkUpdate(false);
 
 /* ================= characters ================= */
 let CHARS = [];
-const avatarColor = (name) => { let h = 0; for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) % 360; return `linear-gradient(135deg, hsl(${h} 80% 60%), hsl(${(h + 40) % 360} 85% 55%))`; };
+const avatarColor = (name) => { let h = 0; for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) % 997; const hue = 30 + h % 70; /* amber → lime */
+  return `radial-gradient(circle at 35% 25%, hsl(${hue} 95% 82%), hsl(${hue} 85% 58%) 60%, hsl(${hue} 70% 38%))`; };
 
 async function loadChars() {
   CHARS = await getJSON("/api/characters");
@@ -1727,7 +1949,7 @@ async function loadChars() {
     eng.append(es); d.append(eng);
     const acts = el("div", "acts"), play = el("button", "btn sec small", "▶ דוגמה");
     play.onclick = () => sample(c.id, play); acts.append(play);
-    const del = el("button", "btn sec small", "מחק");
+    const del = el("button", "btn sec small danger", "מחק");
     del.onclick = async () => {
       const builtIn = c.source === "קול מובנה";
       if (!confirm(builtIn ? `להסיר את "${c.name}" מהרשימה? אפשר להחזיר אותה בכל רגע בשורת השחזור בתחתית.`
@@ -2287,7 +2509,7 @@ function renderSounds() {
     const ed = el("button", "btn sec small", "✂"); ed.title = "עריכה"; ed.onclick = () => openEditor(s);
     const story = el("button", "btn sec small", "+ לסיפור"); story.title = "הוסף לתסריט בסיפור";
     story.onclick = () => { navigator.clipboard?.writeText(`[אפקט: ${s.name}]`); toast(`הועתק: [אפקט: ${s.name}] — הדבק בתסריט`); };
-    const del = el("button", "btn sec small", "מחק");
+    const del = el("button", "btn sec small danger", "מחק");
     del.onclick = async () => { if (!confirm(`למחוק את "${s.name}"? הוא יועבר לתיקיית נמחקו.`)) return;
                                 await api("/api/sfx/delete", { path: s.path }); sfxSel.delete(s.path); loadSounds(); };
     acts.append(star, ed, story, del);
@@ -2338,7 +2560,7 @@ function drawWave() {
   for (let x = 0; x < w; x++) {
     let mn = 1, mx = -1;
     for (let i = x * step; i < Math.min(d.length, (x + 1) * step); i++) { const v = d[i]; if (v < mn) mn = v; if (v > mx) mx = v; }
-    g.fillStyle = x >= a && x <= b ? (css.getPropertyValue("--accent").trim() || "#ff4fa3") : "rgba(140,140,170,.45)";
+    g.fillStyle = x >= a && x <= b ? (css.getPropertyValue("--accent").trim() || "#E8F64A") : "rgba(184,186,179,.35)";
     g.fillRect(x, (1 - mx) * h / 2, 1, Math.max(1, (mx - mn) * h / 2));
   }
 }
@@ -2466,6 +2688,460 @@ document.addEventListener("pointermove", e => {
   await loadChars();
   await loadPalette(); await parseStory(); estimateDoc(); fillAllRanges();
 })();
+/* ================= subtitles for films ================= */
+const SUBS = { fps: 25, file: null, cues: [], lang: "he", langs: [], rtl: [], multi: false, llm: "", asrApi: "", folder: "", url: null, track: null };
+const p2 = (n) => String(n).padStart(2, "0");
+const tcFps = () => Math.max(1, Math.round(SUBS.fps || 25));
+const tcFmt = (x) => { const fps = tcFps(); let f = Math.round(Math.max(0, x) * fps);
+  const ff = f % fps; f = (f - ff) / fps; return `${p2(Math.floor(f / 3600))}:${p2(Math.floor(f % 3600 / 60))}:${p2(f % 60)}:${p2(ff)}`; };
+const tcParse = (t) => { t = String(t).trim();
+  let m = t.match(/^(\d+):(\d{1,2}):(\d{1,2}):(\d{1,3})$/);  // 00:00:00:00 (frames)
+  if (m) return (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]) + Math.min(+m[4], tcFps() - 1) / tcFps();
+  m = t.replace(",", ".").match(/^(?:(\d+):)?(\d{1,2}):(\d{1,2}(?:\.\d+)?)$/);  // 00:00:00.000 also accepted
+  return m ? (+(m[1] || 0)) * 3600 + (+m[2]) * 60 + (+m[3]) : null; };
+const vttTime = (x) => { x = Math.max(0, x); return `${p2(Math.floor(x / 3600))}:${p2(Math.floor(x % 3600 / 60))}:${(x % 60).toFixed(3).padStart(6, "0")}`; };
+const langName = (c) => (SUBS.langs.find(l => l.code === c) || {}).name || c;
+
+async function loadSubsInfo() {
+  try {
+    const j = await getJSON("/api/subs/languages");
+    Object.assign(SUBS, { langs: j.languages, rtl: j.rtl, multi: j.multi_installed, llm: j.llm, asrApi: j.asr_api });
+    const opts = (sel, extra) => { const keep = sel.value; sel.innerHTML = "";
+      extra?.forEach(([v, t]) => sel.append(new Option(t, v)));
+      j.languages.forEach(l => sel.append(new Option(l.name, l.code))); if (keep) sel.value = keep; };
+    opts($("subsSrc"), [["auto", "זיהוי אוטומטי"]]); opts($("subsDst")); opts($("subsTrDst"));
+    if (!SUBS.ready) { $("subsSrc").value = "he"; $("subsDst").value = "he"; $("subsTrDst").value = "en"; SUBS.ready = true; }
+    subsInfo();
+  } catch (e) { setStatus("subsStatus", e.message, "err"); }
+}
+function subsInfo() {
+  const src = $("subsSrc").value, dst = $("subsDst").value;
+  const needMulti = !SUBS.asrApi && src !== "he" && !SUBS.multi;
+  $("subsMultiRow").style.display = needMulti ? "" : "none";
+  const by = SUBS.asrApi ? `התמלול ב־${SUBS.asrApi} (בהגדרות ← חיבורי API)` :
+             src === "he" ? "התמלול על המחשב במודל ivrit.ai" : "התמלול על המחשב במודל Whisper הרב־לשוני";
+  const tr = (src === dst) ? "" : SUBS.llm ? ` · התרגום ל${langName(dst)} במודל השפה ${SUBS.llm}` :
+             " · לתרגום צריך להגדיר מודל שפה בהגדרות ← מודל שפה";
+  $("subsInfo").textContent = by + tr;
+  $("subsGo").disabled = !SUBS.file || needMulti;
+}
+["subsSrc", "subsDst"].forEach(id => $(id).onchange = subsInfo);
+$("subsMultiDl").onclick = async () => {
+  const b = $("subsMultiDl"); b.disabled = true;
+  try {
+    const { job } = await (await api("/api/models/download", { packs: "asr-multi" })).json();
+    await pollJob(job, s => b.textContent = `מוריד… ${Math.round(100 * s.done / Math.max(1, s.total))}%`, 1500);
+    toast("המודל הרב־לשוני מוכן ✓"); await loadSubsInfo();
+  } catch (e) { b.disabled = false; b.textContent = "נסה שוב"; setStatus("subsStatus", e.message, "err"); }
+};
+
+function subsPickFile(f) {
+  if (!f) return;
+  SUBS.file = f; $("subsFname").textContent = f.name;
+  if (SUBS.url) URL.revokeObjectURL(SUBS.url);
+  SUBS.url = URL.createObjectURL(f);
+  const v = $("subsVideo"); v.src = SUBS.url; v.style.display = "";
+  subsInfo();
+}
+$("subsFile").onchange = (e) => subsPickFile(e.target.files[0]);
+const sd = $("subsDrop");
+sd.addEventListener("dragover", e => { e.preventDefault(); sd.classList.add("over"); });
+sd.addEventListener("dragleave", () => sd.classList.remove("over"));
+sd.addEventListener("drop", e => { e.preventDefault(); sd.classList.remove("over"); subsPickFile(e.dataTransfer.files[0]); });
+
+function subsProgress(s) {
+  const p = $("subsProg"); p.style.display = ""; p.max = Math.max(1, s.total || 1); p.value = s.done || 0;
+  setStatus("subsStatus", s.current || "עובד…");
+}
+async function subsRunTranslate(cues, target, source) {
+  const { job } = await (await api("/api/subs/translate", { cues: JSON.stringify(cues), target, source })).json();
+  return (await pollJob(job, subsProgress, 900)).cues;
+}
+$("subsGo").onclick = async () => {
+  const b = $("subsGo"); b.disabled = true; $("subsTranslate").disabled = true;
+  const src = $("subsSrc").value, dst = $("subsDst").value;
+  try {
+    setStatus("subsStatus", "מעלה את הקובץ…");
+    const r = await api("/api/subs/transcribe", { language: src, max_chars: $("subsMax").value }, { media: [SUBS.file, SUBS.file.name] });
+    const done = await pollJob((await r.json()).job, subsProgress, 1000);
+    SUBS.fps = done.fps || 25;
+    let cues = done.cues, lang = done.language || src;
+    if (dst !== lang && cues.length) cues = await subsRunTranslate(cues, dst, lang), lang = dst;
+    subsSet(cues, lang);
+    setStatus("subsStatus", `מוכן: ${cues.length} כתוביות ב${langName(lang)}`, "ok");
+  } catch (e) { setStatus("subsStatus", e.message, "err"); }
+  finally { b.disabled = false; $("subsProg").style.display = "none"; $("subsTranslate").disabled = !SUBS.cues.length; }
+};
+$("subsTranslate").onclick = async () => {
+  const b = $("subsTranslate"), dst = $("subsTrDst").value; b.disabled = true;
+  try {
+    const cues = await subsRunTranslate(subsCollect(), dst, SUBS.lang);
+    subsSet(cues, dst); setStatus("subsStatus", `תורגם ל${langName(dst)} ✓`, "ok");
+  } catch (e) { setStatus("subsStatus", e.message, "err"); }
+  finally { b.disabled = false; $("subsProg").style.display = "none"; }
+};
+
+function subsSet(cues, lang) {
+  SUBS.cues = cues; SUBS.lang = lang;
+  $("subsLangPill").style.display = ""; $("subsLangName").textContent = langName(lang);
+  ["subsSaveSrt", "subsSaveVtt", "subsTranslate", "subsToDub", "subsShiftGo"].forEach(id => $(id).disabled = !cues.length);
+  $("subsNkTools").style.display = lang === "he" && cues.length ? "" : "none"; nkHint();
+  subsRender(); subsTrack();
+}
+function subsCollect() { return SUBS.cues.map(c => ({ start: c.start, end: c.end, text: c.text })); }
+function subsRender() {
+  const list = $("cueList"); list.innerHTML = "";
+  const dir = SUBS.rtl.includes(SUBS.lang) ? "rtl" : "ltr";
+  const max = +$("subsMax").value;
+  $("subsCount").textContent = `${SUBS.cues.length} כתוביות`;
+  SUBS.cues.forEach((c, i) => {
+    const row = el("div", "cue"); row.dataset.i = i;
+    const n = el("div", "n", String(i + 1));
+    const tc = el("div", "tc");
+    const a = el("input"); a.type = "text"; a.value = tcFmt(c.start); a.setAttribute("aria-label", `התחלה של כתובית ${i + 1}`); a.title = `שעות:דקות:שניות:פריימים (${tcFps()} לשנייה)`;
+    const z = el("input"); z.type = "text"; z.value = tcFmt(c.end); z.setAttribute("aria-label", `סוף של כתובית ${i + 1}`); z.title = a.title;
+    const fixT = (inp, key) => inp.onchange = () => { const v = tcParse(inp.value);
+      if (v == null) { inp.value = tcFmt(c[key]); toast("זמן לא תקין — שעות:דקות:שניות:פריימים, למשל 00:01:02:12"); return; }
+      c[key] = v; inp.value = tcFmt(v); subsTrack(); };
+    fixT(a, "start"); fixT(z, "end"); tc.append(a, z);
+    const t = el("textarea"); t.value = c.text; t.dir = dir; t.rows = 2; t.setAttribute("aria-label", `טקסט של כתובית ${i + 1}`);
+    const warn = el("div", "warn-len");
+    const check = () => { const bare = t.value.replace(NIKUD_RE, "").split("\n"); const long = bare.some(l => l.length > max) || bare.length > 2;
+      warn.textContent = long ? `⚠ ארוך מ־${max} תווים בשורה או יותר משתי שורות` : ""; };
+    t.oninput = () => { c.text = t.value; check(); }; t.onchange = subsTrack; check();
+    if (SUBS.lang === "he") nikudMenu(t, () => { c.text = t.value; check(); subsTrack(); });
+    const acts = el("div", "cue-acts");
+    const play = el("button"); play.innerHTML = icon("play", true); play.title = "נגן מהכתובית"; play.setAttribute("aria-label", play.title);
+    play.onclick = () => { const v = $("subsVideo"); if (v.src) { v.currentTime = c.start; v.play(); } };
+    const del = el("button", "del", "✕"); del.title = "מחק כתובית"; del.setAttribute("aria-label", del.title);
+    del.onclick = () => { SUBS.cues.splice(i, 1); subsRender(); subsTrack(); };
+    acts.append(play, del);
+    row.append(n, tc, t, acts, warn);
+    row.addEventListener("click", (e) => { if (e.target === row || e.target === n) { const v = $("subsVideo"); if (v.src) v.currentTime = c.start + .01; } });
+    list.append(row);
+  });
+}
+/* live preview: the edited cues as a track on the video */
+function subsTrack() {
+  const v = $("subsVideo"); if (!v.src) return;
+  v.querySelectorAll("track").forEach(t => { URL.revokeObjectURL(t.src); t.remove(); });
+  const vtt = "WEBVTT\n\n" + SUBS.cues.map(c => `${vttTime(c.start)} --> ${vttTime(c.end)}\n${c.text}`).join("\n\n") + "\n";
+  const tr = document.createElement("track");
+  tr.kind = "subtitles"; tr.label = langName(SUBS.lang); tr.srclang = SUBS.lang; tr.default = true;
+  tr.src = URL.createObjectURL(new Blob([vtt], { type: "text/vtt" }));
+  v.append(tr); tr.track.mode = "showing";
+}
+$("subsVideo").addEventListener("timeupdate", () => {
+  const t = $("subsVideo").currentTime, i = SUBS.cues.findIndex(c => t >= c.start && t <= c.end);
+  document.querySelectorAll("#cueList .cue").forEach(r => r.classList.toggle("now", +r.dataset.i === i));
+});
+async function subsSave(fmt) {
+  try {
+    const name = (SUBS.file?.name || "כתוביות").replace(/\.[^.]+$/, "");
+    const j = await (await api("/api/subs/save", { cues: JSON.stringify(subsCollect()), name, language: SUBS.lang, fmt,
+                                                    rtl_fix: $("subsRtl").checked })).json();
+    SUBS.folder = j.folder; $("subsOpen").style.display = "";
+    setStatus("subsSaveStatus", "נשמר: " + j.files.map(f => f.split(/[\\/]/).pop()).join(", "), "ok");
+  } catch (e) { setStatus("subsSaveStatus", e.message, "err"); }
+}
+$("subsSaveSrt").onclick = () => subsSave("srt");
+$("subsSaveVtt").onclick = () => subsSave("vtt");
+$("subsOpen").onclick = () => api("/api/reveal", { path: SUBS.folder }).catch(e => toast(e.message));
+document.querySelector('nav.tabs button[data-tab="subs"]').addEventListener("click", loadSubsInfo);
+/* ================= ready-made subtitles ================= */
+/** OpenSubtitles hash: size + 64-bit little-endian sums of the first and last 64 KB (read in the browser only). */
+async function movieHash(file) {
+  if (file.size < 131072) return "";
+  const M = (1n << 64n) - 1n;
+  let h = BigInt(file.size);
+  for (const at of [0, file.size - 65536]) {
+    const v = new DataView(await file.slice(at, at + 65536).arrayBuffer());
+    for (let i = 0; i < 65536; i += 8) h = (h + v.getBigUint64(i, true)) & M;
+  }
+  return h.toString(16).padStart(16, "0");
+}
+const cleanTitle = (name) => name.replace(/\.[^.]+$/, "").replace(/[._]+/g, " ")
+  .replace(/\b(19|20)\d{2}\b.*$/, (m) => m.slice(0, 4)).replace(/\b(1080p|720p|2160p|480p|bluray|web-?dl|webrip|hdtv|x264|x265|hevc|dvdrip|brrip)\b.*$/i, "").trim();
+async function osStatusLoad() {
+  const st = await getJSON("/api/subs/online/status");
+  $("osKeyRow").style.display = st.has_key ? "none" : ""; $("osSite").href = st.site;
+  return st.has_key;
+}
+$("osOpen").onclick = async () => {
+  const p = $("osPanel"), open = p.style.display === "none";
+  p.style.display = open ? "" : "none";
+  if (!open) return;
+  if (SUBS.file && !$("osQuery").value) $("osQuery").value = cleanTitle(SUBS.file.name);
+  try { await osStatusLoad(); } catch (e) { setStatus("osStatus", e.message, "err"); }
+};
+$("osKeySave").onclick = async () => {
+  const k = $("osKey").value.trim(); if (!k) return;
+  try {
+    await api("/api/settings", { data: JSON.stringify({ app: { opensubtitles_key: k } }) });
+    $("osKey").value = ""; await osStatusLoad(); toast("המפתח נשמר ✓");
+  } catch (e) { setStatus("osStatus", e.message, "err"); }
+};
+$("osQuery").addEventListener("keydown", e => { if (e.key === "Enter") $("osGo").click(); });
+$("osGo").onclick = async () => {
+  const b = $("osGo"); b.disabled = true; $("osList").innerHTML = "";
+  try {
+    setStatus("osStatus", "מחפש ב־OpenSubtitles…");
+    const langs = [$("subsDst").value === "auto" ? $("subsSrc").value : $("subsDst").value];
+    if ($("osEn").checked) langs.push("en");
+    const hash = SUBS.file ? await movieHash(SUBS.file).catch(() => "") : "";
+    const { results } = await (await api("/api/subs/online/search", { query: $("osQuery").value, languages: langs.filter(x => x && x !== "auto").join(","), moviehash: hash })).json();
+    setStatus("osStatus", results.length ? `נמצאו ${results.length} קבצים` + (results.some(r => r.hash_match) ? " · הראשונים מתאימים בדיוק לקובץ שלך" : "") : "לא נמצאו כתוביות. נסה שם אחר, באנגלית, או סמן גם אנגלית", results.length ? "ok" : "warn");
+    results.forEach(r => {
+      const row = el("div", "os-item");
+      const t = el("div"); const name = el("b", "", r.title || r.file_name || "כתוביות");
+      t.append(name); if (r.year) t.append(` (${r.year})`);
+      if (r.season) t.append(` · עונה ${r.season} פרק ${r.episode ?? "?"}`);
+      const meta = el("div", "meta");
+      meta.append(el("span", "os-tag", r.language_name));
+      if (r.hash_match) meta.append(el("span", "os-tag match", "✓ מתאים בדיוק לקובץ"));
+      if (r.machine) meta.append(el("span", "os-tag machine", "⚠ תרגום מכונה"));
+      if (r.hearing_impaired) meta.append(el("span", "os-tag", "לכבדי שמיעה"));
+      meta.append(el("span", "", `${Number(r.downloads).toLocaleString("he-IL")} הורדות`));
+      const rel = el("div", "rel", r.release || r.file_name);
+      const use = el("button", "btn small", "השתמש");
+      use.onclick = async () => {
+        use.disabled = true; use.textContent = "מוריד…";
+        try {
+          const j = await (await api("/api/subs/online/get", { file_id: r.file_id, language: r.language })).json();
+          subsSet(j.cues, j.language);
+          setStatus("osStatus", `נטענו ${j.cues.length} כתוביות` + (r.hash_match ? "" : " · בדוק שהן מסונכרנות עם הסרט, ואם לא, הזז אותן") +
+            (j.remaining != null ? ` · נשארו ${j.remaining} הורדות להיום` : ""), "ok");
+          use.textContent = "נטען ✓";
+        } catch (e) { setStatus("osStatus", e.message, "err"); use.disabled = false; use.textContent = "השתמש"; }
+      };
+      row.append(t, use, meta, rel);
+      $("osList").append(row);
+    });
+  } catch (e) { setStatus("osStatus", e.message, "err"); }
+  finally { b.disabled = false; }
+};
+$("subsImport").onchange = async (e) => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  const lang = $("subsDst").value === "auto" ? $("subsSrc").value : $("subsDst").value;
+  try {
+    const j = await (await api("/api/subs/import", { language: lang }, { file: [f, f.name] })).json();
+    subsSet(j.cues, lang && lang !== "auto" ? lang : "he");
+    setStatus("subsStatus", `נטענו ${j.cues.length} כתוביות מ־${f.name}`, "ok");
+  } catch (err) { setStatus("subsStatus", err.message, "err"); }
+};
+$("subsShiftGo").onclick = () => {
+  const d = parseFloat($("subsShift").value); if (!d) return;
+  SUBS.cues = SUBS.cues.map(c => ({ ...c, start: Math.max(0, +(c.start + d).toFixed(3)), end: +(c.end + d).toFixed(3) })).filter(c => c.end > 0);
+  subsRender(); subsTrack(); toast(`הכתוביות הוזזו ב־${d > 0 ? "+" : ""}${d} שניות`);
+};
+
+/* ================= nikud versions (right click on a Hebrew word) ================= */
+const NIKUD_RE = /[֑-ׇ]/g;
+const NK_WORD = /[א-ת֑-ׇ'"׳״]/;
+let nkOpen = null;
+function nkClose() { nkOpen?.remove(); nkOpen = null; }
+document.addEventListener("pointerdown", e => { if (nkOpen && !nkOpen.contains(e.target)) nkClose(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") nkClose(); });
+window.addEventListener("scroll", nkClose, true);
+const nkSource = () => $("subsNkSrc").value;
+function nkHint() {
+  const d = nkSource() === "dicta";
+  $("subsNkHint").style.display = $("subsNkTools").style.display === "none" ? "none" : "";
+  $("subsNkHint").textContent = d ? "Dicta: הטקסט נשלח לשרת של דיקטה (nakdan.dicta.org.il), שמותר לשימוש לא מסחרי בלבד. לחיצה ימנית על מילה מציגה עוד גרסאות."
+                                  : "הניקוד נעשה על המחשב. לחיצה ימנית על מילה מציגה עוד גרסאות ניקוד.";
+}
+/** Right click on a Hebrew word in a text box: other ways to point it, from the local model or Dicta. */
+function nikudMenu(t, changed) {
+  t.addEventListener("contextmenu", async (e) => {
+    const text = t.value, at = t.selectionStart ?? 0;
+    let a = at, b = at;
+    while (a > 0 && NK_WORD.test(text[a - 1])) a--;
+    while (b < text.length && NK_WORD.test(text[b])) b++;
+    if (!/[א-ת]/.test(text.slice(a, b))) return;  // not a Hebrew word: the normal menu
+    e.preventDefault(); nkClose();
+    const m = el("div", "nk-menu"); m.setAttribute("role", "menu");
+    m.style.left = `${Math.min(e.clientX, innerWidth - 330)}px`; m.style.top = `${Math.max(8, Math.min(e.clientY, innerHeight - Math.min(430, innerHeight * .7) - 8))}px`;
+    m.append(el("div", "nk-head", "טוען גרסאות ניקוד…"));
+    document.body.append(m); nkOpen = m;
+    try {
+      const r = await (await api("/api/nikud/alternatives", { text, start: a, end: b, source: nkSource() })).json();
+      if (nkOpen !== m) return;
+      m.innerHTML = "";
+      m.append(el("div", "nk-head", r.options?.length ? `גרסאות ל־${r.current.replace(NIKUD_RE, "")}` : "לא נמצאו גרסאות אחרות"));
+      (r.options || []).forEach(o => {
+        const btn = el("button"); btn.setAttribute("role", "menuitem"); btn.dir = "rtl";
+        btn.append(el("span", "", o.text)); if (o.lex) btn.append(el("span", "lex", o.lex));
+        if (o.text === r.current) btn.classList.add("cur");
+        btn.onclick = () => {
+          t.value = t.value.slice(0, r.start) + o.text + t.value.slice(r.end);
+          t.setSelectionRange(r.start, r.start + o.text.length); changed(); nkClose(); t.focus();
+        };
+        m.append(btn);
+      });
+      m.append(el("div", "nk-foot", r.source === "dicta" ? "מקור: Dicta" : "מקור: ניקוד מקומי"));
+      m.querySelector("button")?.focus();
+    } catch (err) { if (nkOpen === m) { m.innerHTML = ""; m.append(el("div", "nk-head", err.message)); } }
+  });
+}
+$("subsNkSrc").onchange = async () => {
+  nkHint();
+  try { await api("/api/settings", { data: JSON.stringify({ app: { nikud_source: nkSource() } }) }); } catch (e) { toast(e.message); }
+};
+$("subsNikud").onclick = async () => {
+  const b = $("subsNikud"); b.disabled = true;
+  try {
+    setStatus("subsStatus", nkSource() === "dicta" ? "מנקד ב־Dicta…" : "מנקד…");
+    const j = await (await api("/api/subs/nikud", { cues: JSON.stringify(subsCollect()), source: nkSource() })).json();
+    j.cues.forEach((c, i) => { if (SUBS.cues[i]) SUBS.cues[i].text = c.text; });
+    subsRender(); subsTrack(); setStatus("subsStatus", "הכתוביות מנוקדות. לחיצה ימנית על מילה מציגה עוד גרסאות", "ok");
+  } catch (e) { setStatus("subsStatus", e.message, "err"); }
+  finally { b.disabled = false; }
+};
+getJSON("/api/settings").then(j => { $("subsNkSrc").value = j.settings.app.nikud_source || "local"; }).catch(() => {});
+
+/* ================= dubbing ================= */
+const DUB = { sid: null, meta: null, rows: [], cast: {}, names: {}, folder: "" };
+$("subsToDub").onclick = () => { showTab("dub"); dubEnter(); };
+document.querySelector('nav.tabs button[data-tab="dub"]').addEventListener("click", dubEnter);
+async function dubEnter() {
+  const have = SUBS.file && SUBS.cues.length;
+  $("dubSrc").innerHTML = have
+    ? `הסרט <b>${SUBS.file.name.replace(/[<>&]/g, "")}</b> עם ${SUBS.cues.length} כתוביות ב${langName(SUBS.lang)} מעמוד הכתוביות.`
+    : 'הדיבוב מתחיל מהכתוביות: צור אותן קודם בעמוד <b>כתוביות</b> (ואפשר לנקד ולתקן שם), ואז לחץ שם "לדיבוב הסרט".';
+  if (have && SUBS.lang !== "he") $("dubSrc").innerHTML += ' <span class="status warn">הקולות המקומיים מקריאים עברית. לשפה אחרת בחר קול API לכל דובר.</span>';
+  $("dubAnalyze").disabled = !have;
+  try {
+    const st = await getJSON("/api/dub/status");
+    const t = st.tools;
+    $("dubToolsRow").style.display = t.installed ? "none" : "";
+    $("dubToolsHint").textContent = `לזיהוי הדוברים ולהפרדת המוזיקה צריך פעם אחת את ${t.name} (${t.size}, רישיונות MIT ו־Apache). בלעדיהם כל השורות ישויכו לדובר אחד והקולות המקוריים יישארו מתחת.`;
+    $("dubSeparate").disabled = !t.installed;
+    DUB.llm = st.llm;
+  } catch (e) { setStatus("dubStatus", e.message, "err"); }
+  if (!CHARS.length) await loadChars();
+}
+$("dubInstall").onclick = async () => {
+  const b = $("dubInstall"); b.disabled = true;
+  try {
+    const { job } = await (await api("/api/dub/install")).json();
+    await pollJob(job, s => { b.textContent = s.current || "מתקין…"; }, 1500);
+    toast("כלי הדיבוב מותקנים ✓"); dubEnter();
+  } catch (e) { b.disabled = false; b.textContent = "נסה שוב"; setStatus("dubStatus", e.message, "err"); }
+};
+function dubProgress(prog, status) {
+  return (s) => { const p = $(prog); p.style.display = ""; p.max = Math.max(1, s.total || 1); p.value = s.done || 0; setStatus(status, s.current || "עובד…"); };
+}
+$("dubAnalyze").onclick = async () => {
+  const b = $("dubAnalyze"); b.disabled = true;
+  try {
+    setStatus("dubStatus", "מעלה את הסרט…");
+    const r = await api("/api/dub/analyze", { cues: JSON.stringify(subsCollect()), title: SUBS.file.name.replace(/\.[^.]+$/, ""),
+                                              separate: $("dubSeparate").checked, speakers: $("dubCount").value },
+                        { media: [SUBS.file, SUBS.file.name] });
+    const done = await pollJob((await r.json()).job, dubProgress("dubProg", "dubStatus"), 1000);
+    dubLoad(done.result);
+    setStatus("dubStatus", `נמצאו ${done.result.speakers.length} דוברים ב־${done.result.cues.length} שורות` +
+      (done.result.tools ? "" : " (בלי כלי הדיבוב: הכל שויך לדובר אחד)"), "ok");
+  } catch (e) { setStatus("dubStatus", e.message, "err"); }
+  finally { b.disabled = false; $("dubProg").style.display = "none"; }
+};
+function dubLoad(meta) {
+  DUB.sid = meta.sid; DUB.meta = meta;
+  DUB.rows = meta.cues.map((c, i) => ({ ...c, speaker: meta.who[i] }));
+  DUB.names = Object.fromEntries(meta.speakers.map(s => [s.id, s.name]));
+  const pool = CHARS.map(c => c.id);
+  meta.speakers.forEach((s, i) => { if (!DUB.cast[s.id] || !pool.includes(DUB.cast[s.id])) DUB.cast[s.id] = pool[i % Math.max(1, pool.length)]; });
+  ["dubCastCard", "dubLinesCard", "dubGoCard"].forEach(id => $(id).style.display = "");
+  $("dubBed").value = meta.separated ? "separated" : "original";
+  $("dubBed").querySelector('[value="separated"]').disabled = !meta.separated;
+  dubBedUi(); dubRenderCast(); dubRenderLines();
+}
+function dubRenderCast() {
+  const box = $("dubCast"); box.innerHTML = "";
+  DUB.meta.speakers.forEach(s => {
+    const row = el("div", "spk");
+    const av = el("div", "av", String(s.id + 1)); av.style.background = avatarColor(DUB.names[s.id] + s.id);
+    const nm = el("div"); const inp = el("input"); inp.type = "text"; inp.value = DUB.names[s.id]; inp.setAttribute("aria-label", `שם של ${s.name}`);
+    inp.onchange = () => { DUB.names[s.id] = inp.value.trim() || s.name; dubRenderLines(); };
+    nm.append(inp, el("small", "", `${s.lines} שורות · ${fmtSec(s.seconds)} דיבור`));
+    const voice = el("div"); const sel = el("select"); sel.setAttribute("aria-label", `קול ל${s.name}`);
+    CHARS.forEach(c => sel.add(new Option(`${c.name} · ${c.source}`, c.id)));
+    sel.add(new Option("＋ שכפל את הקול מהסרט…", "__clone"));
+    sel.value = DUB.cast[s.id] || "";
+    voice.append(sel);
+    const acts = el("div", "row"); acts.style.margin = "0";
+    const play = el("button", "play-btn"); play.innerHTML = icon("play", true); play.title = `השמע את ${s.name} מהסרט`; play.setAttribute("aria-label", play.title);
+    const au = new Audio(); play.onclick = () => { if (!au.src) au.src = `/api/dub/sample/${DUB.sid}/${s.id}`; au.paused ? au.play() : au.pause(); };
+    acts.append(play);
+    const clone = el("div", "clone-row"); clone.style.display = "none";
+    const ok = el("input"); ok.type = "checkbox"; ok.id = `dubOk${s.id}`;
+    const lab = el("label", "", "יש לי הסכמה של השחקן או זכויות על הסרט"); lab.htmlFor = ok.id;
+    const cb = el("button", "btn small", "שכפל"); cb.disabled = true; ok.onchange = () => cb.disabled = !ok.checked;
+    const cst = el("span", "status");
+    cb.onclick = async () => {
+      cb.disabled = true; cst.className = "status"; cst.textContent = "משכפל…";
+      try {
+        const j = await (await api("/api/dub/clone", { sid: DUB.sid, speaker: s.id, name: DUB.names[s.id], consent: ok.checked })).json();
+        await loadChars(); DUB.cast[s.id] = j.id; dubRenderCast(); toast(`הקול של ${DUB.names[s.id]} נשמר כדמות ✓`);
+      } catch (e) { cst.className = "status err"; cst.textContent = e.message; cb.disabled = false; }
+    };
+    clone.append(ok, lab, cb, cst);
+    sel.onchange = () => { if (sel.value === "__clone") { clone.style.display = ""; } else { clone.style.display = "none"; DUB.cast[s.id] = sel.value; } };
+    row.append(av, nm, voice, acts, clone);
+    box.append(row);
+  });
+}
+function dubRenderLines() {
+  const list = $("dubLines"); list.innerHTML = "";
+  DUB.rows.forEach((c, i) => {
+    const row = el("div", "cue");
+    const n = el("div", "n", String(i + 1));
+    const tc = el("div", "tc", tcFmt(c.start));
+    const sel = el("select"); sel.setAttribute("aria-label", `מי אומר את שורה ${i + 1}`);
+    DUB.meta.speakers.forEach(s => sel.add(new Option(DUB.names[s.id], s.id)));
+    sel.value = c.speaker; sel.onchange = () => c.speaker = +sel.value;
+    const t = el("textarea"); t.value = c.text; t.rows = 1; t.dir = "rtl"; t.setAttribute("aria-label", `טקסט של שורה ${i + 1}`);
+    t.oninput = () => c.text = t.value;
+    nikudMenu(t, () => c.text = t.value);
+    const acts = el("div", "cue-acts");
+    const play = el("button"); play.innerHTML = icon("play", true); play.title = "השמע את השורה מהסרט"; play.setAttribute("aria-label", play.title);
+    play.onclick = () => { const v = $("subsVideo"); if (v.src) { v.currentTime = c.start; v.play(); setTimeout(() => v.pause(), (c.end - c.start) * 1000 + 150); } };
+    acts.append(play);
+    row.append(n, tc, sel, t, acts);
+    list.append(row);
+  });
+}
+$("dubDirections").onclick = async () => {
+  const b = $("dubDirections"); b.disabled = true;
+  try {
+    const { job } = await (await api("/api/dub/directions", { cues: JSON.stringify(DUB.rows), names: JSON.stringify(DUB.names) })).json();
+    const done = await pollJob(job, s => setStatus("dubGoStatus", s.current || "עובד…"), 1000);
+    let changed = 0;
+    done.texts.forEach((t, i) => { if (t !== DUB.rows[i].text) { DUB.rows[i].text = t; changed++; } });
+    dubRenderLines(); setStatus("dubGoStatus", `נוספו הוראות בימוי ל־${changed} שורות. אפשר לערוך אותן`, "ok");
+  } catch (e) { setStatus("dubGoStatus", e.message, "err"); }
+  finally { b.disabled = false; }
+};
+function dubBedUi() { $("dubDbWrap").style.display = $("dubBed").value === "original" ? "" : "none"; $("dubDbVal").textContent = `${$("dubDb").value}dB`; }
+$("dubBed").onchange = dubBedUi; $("dubDb").oninput = dubBedUi;
+$("dubGo").onclick = async () => {
+  const b = $("dubGo"); b.disabled = true; $("dubResult").style.display = "none";
+  try {
+    const { job } = await (await api("/api/dub/render", { sid: DUB.sid, cues: JSON.stringify(DUB.rows), cast: JSON.stringify(DUB.cast),
+      engine: $("dubEngine").value, bed: $("dubBed").value, original_db: $("dubDb").value })).json();
+    const done = await pollJob(job, dubProgress("dubGoProg", "dubGoStatus"), 1000);
+    DUB.folder = done.folder;
+    const v = $("dubVideo"), a = $("dubAudio");
+    v.style.display = done.video ? "" : "none"; a.style.display = done.video ? "none" : "";
+    if (done.video) v.src = fileUrl(done.video); else a.src = fileUrl(done.audio);
+    $("dubResult").style.display = "";
+    $("dubFiles").textContent = [done.video && "סרט מדובב (MP4)", "פס קול (MP3)", "כתוביות", "תסריט"].filter(Boolean).join(" · ");
+    setStatus("dubGoStatus", "הדיבוב מוכן" + (done.sped_up ? ` · ${done.sped_up} שורות הואצו מעט כדי להיכנס בזמן` : "") +
+      (done.warning ? ` · ${done.warning}` : ""), done.warning ? "warn" : "ok");
+  } catch (e) { setStatus("dubGoStatus", e.message, "err"); }
+  finally { b.disabled = false; $("dubGoProg").style.display = "none"; }
+};
+$("dubOpen").onclick = () => api("/api/reveal", { path: DUB.folder }).catch(e => toast(e.message));
 </script>
 </body>
 </html>

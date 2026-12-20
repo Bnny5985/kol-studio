@@ -37,6 +37,8 @@ PACKS = {
                 "ivrit-turbo-ct2", "ivrit-turbo-ct2/model.bin", False, "תמלול מהיר (ivrit.ai turbo)", "1.6GB"),
     "asr-large": Pack("ivrit-ai/whisper-large-v3-ct2", ("*",),
                       "ivrit-large-ct2", "ivrit-large-ct2/model.bin", False, "תמלול מדויק (ivrit.ai large-v3)", "3.1GB"),
+    "asr-multi": Pack("mobiuslabsgmbh/faster-whisper-large-v3-turbo", ("*",), "whisper-turbo-ct2",
+                      "whisper-turbo-ct2/model.bin", False, "תמלול רב־לשוני (Whisper turbo)", "1.6GB"),
 }
 
 ASR_PACK = {"ivrit-turbo": "asr", "ivrit-large": "asr-large"}  # transcription model setting -> pack
@@ -48,7 +50,7 @@ def installed(pack_id: str) -> bool:
 
 def status() -> list[dict]:
     return [{"id": k, "name": p.name, "size": p.size, "required": p.required, "installed": installed(k)}
-            for k, p in PACKS.items() if k != "asr-large"]  # the large model is offered in Settings only
+            for k, p in PACKS.items() if k not in ("asr-large", "asr-multi")]  # offered in Settings only
 
 
 def ready() -> bool:

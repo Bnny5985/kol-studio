@@ -15,17 +15,18 @@ from . import fish_engine, models_setup, paths, qwen_engine, sfx_engine
 
 FILE = paths.SETTINGS_FILE  # stays on this computer; holds the API key in plain text
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 UPDATE_REPO = "Bnny5985/kol-studio"  # GitHub repository whose releases the app checks for updates
 
 DEFAULTS = {
     "app": {"update_repo": UPDATE_REPO, "check_updates_on_start": True, "threads": 0, "output_dir": "",
-            "part_chars": 1200, "reader_prefetch": 2},
+            "part_chars": 1200, "reader_prefetch": 2,
+            "nikud_source": "local", "opensubtitles_key": ""},  # "local" = Phonikud on this computer, "dicta" = Dicta's online Nakdan (sends the text)
     "models": {"tts_precision": "int8", "asr": "ivrit-turbo", "asr_device": "auto", "sfx_engine": "", "hf_token": "",
                "asr_api": ""},  # "" = the local Whisper model, else the id of a transcription API connection
     "llm": {"provider": "lmstudio", "base_url": "http://127.0.0.1:1234/v1", "api_key": "", "model": ""},
-    "theme": {"design": 2, "mode": "dark", "accent": "#ffb547", "accent2": "#ff7a2f", "tp_bg": "#070b1f", "tp_ink": "#8e9ac8",
-              "tp_now": "#ffc35c", "font": "rubik", "radius": 20, "text_size": 19},
+    "theme": {"design": 3, "mode": "dark", "accent": "#E8F64A", "accent2": "#9BE84A", "tp_bg": "#0b0c0c", "tp_ink": "#B8BAB3",
+              "tp_now": "#E8F64A", "font": "rubik", "radius": 18, "text_size": 18},
     # cloud services with the user's own keys (see api_providers.py); a list, not a section
     "apis": [],
     # measured while the app runs, so estimates fit this voice model on this computer
@@ -70,6 +71,7 @@ def public(data: dict) -> dict:
     d = json.loads(json.dumps(data))
     d["llm"]["api_key"] = mask(d["llm"]["api_key"])
     d["models"]["hf_token"] = mask(d["models"].get("hf_token", ""))
+    d["app"]["opensubtitles_key"] = mask(d["app"].get("opensubtitles_key", ""))
     for c in d.get("apis", []):
         c["key"] = mask(c.get("key", ""))
     return d
@@ -143,6 +145,8 @@ def catalogue(hw: dict, current: dict) -> list[dict]:
          "מהיר. 2–6.5% שגיאות בבדיקה"),
         ("asr", "ivrit-large", "ivrit.ai Whisper large-v3", "3.1GB", 16, "asr-large", "asr", "ivrit-large",
          "הכי מדויק, איטי בערך פי 2"),
+        ("asr", "whisper-multi", "Whisper turbo · רב־לשוני", "1.6GB", 8, "asr-multi", None, None,
+         "לכתוביות בשפות אחרות: אנגלית, ערבית, רוסית ועוד כ־90 שפות. רישיון MIT"),
         ("llm", "dictalm3-24b", "DictaLM 3.0 · 24B", "~14GB", 32, None, None, None, "עברית במקור. מריצים ב־LM Studio"),
         ("llm", "dictalm2-7b", "DictaLM 2.0 · 7B", "~4.5GB", 12, None, None, None, "עברית במקור, קל יותר. ב־LM Studio"),
     ]
